@@ -75,6 +75,7 @@ var start_id: String = ""
 var exit_id: String = ""
 var center_id: String = ""
 var nodes: Dictionary = {} # id -> MapNode
+var _links: Dictionary = {}
 var edges: Dictionary = {} # id -> MapEdge
 var patrol_route: Array[String] = []
 
@@ -162,7 +163,7 @@ func shortest_path(from_id: String, to_id: String, known_only: Dictionary = {}, 
 				p = String(prev.get(p, ""))
 			path.reverse()
 			return path
-		for edge in get_links(cur):
+		for edge: MapEdge in _links.get(cur, []):
 			if not include_shortcuts and (edge.hidden or edge.kind == RouteKind.SHORTCUT):
 				continue
 			var nxt := edge.other(cur)
@@ -183,68 +184,41 @@ func edge_between(a: String, b: String) -> MapEdge:
 func distance(a: String, b: String, include_shortcuts: bool = true) -> float:
 	return float(distance_between(a, b, include_shortcuts))
 
+# Title, emblem, resource key, inspection text and tint share one entry per node.
+const NODE_INFO := {
+	NodeKind.SPAWN: ["旧入口", "◇", "spawn", "阳光穿过林冠洒在石径起点，可在此整备队伍并掷骰出发。", Color("7ab36b")],
+	NodeKind.BATTLE: ["普通遭遇", "⚔", "battle", "林间遭遇游荡敌兵。获胜可缴获 6 cost，并在战后休整恢复 6 生命。", Color("d45d48")],
+	NodeKind.ELITE: ["精英伏击", "✦", "elite", "强敌镇守的高危据点。击破可缴获 10 cost 并随机获得 1 件遗物。", Color("c1292e")],
+	NodeKind.SUPPLY: ["补给行囊", "✚", "supply", "旅人遗落的补给行囊，抵达即可拾取 +5 cost。", Color("4c9f70")],
+	NodeKind.EVENT: ["随机事件", "？", "event", "林间未知遗迹与偶遇，不同抉择对应稳妥收益或冒险回报。", Color("8d6bc1")],
+	NodeKind.HIDEOUT: ["隐蔽树洞", "☾", "hideout", "茂密枝叶掩映的静谧树洞。进入后隐蔽 2 回合且警戒度 −2。", Color("3f8452")],
+	NodeKind.LOOKOUT: ["断枝高台", "◎", "lookout", "可俯瞰林野的高台。情报 +2，并在 2 回合内大幅扩展探索视野。", Color("2fa4b8")],
+	NodeKind.DANGER: ["毒雾险地", "☣", "danger", "荆棘密布的险峻小径。警戒度 +1，但可在险处寻得 +6 cost。", Color("9d447b")],
+	NodeKind.CENTER: ["烬心祭坛", "❂", "center", "蕴藏余烬核心的古老祭坛。击败守卫【烬心巨像】即可夺取烬核。", Color("e07a16")],
+	NodeKind.PASSAGE: ["林间空地", "≡", "passage", "开阔平坦的林间空地（空节点），停留或经过后仍可自由向相邻格行动。", Color("7e9a59")],
+	NodeKind.CAMP: ["余火营地", "▲", "camp", "温暖安全的林间营火。可选生火休整（+10 HP、疲劳 −3）或搜集余烬（+6 cost）。", Color("d99126")],
+	NodeKind.SHOP: ["废林行商", "◈", "shop", "行商支起的林间摊位。可购买伤药、遗物、道具，或随时调整配队与卡牌。", Color("2989b5")],
+	NodeKind.SHRINE: ["御灵神龛", "⛩", "shrine", "沐浴林光的古老石龛。可选圣泉洗礼（清疲劳并治疗重伤）或全体最大生命 +4。", Color("d95b84")],
+	NodeKind.FORGE: ["余烬锻台", "⚒", "forge", "余温尚存的林野锻台。可淬炼战铠（全体最大生命 +2）或熔铸催化剂。", Color("d96b1f")],
+	NodeKind.GAMBLE: ["迷雾博弈", "🎲", "gamble", "游民摆下的骨骰赌局。消耗 4 cost 下注，有机会赢取 10 cost 或特制铅币。", Color("c9981a")],
+	NodeKind.EXIT: ["归途石门", "⚑", "exit", "藤蔓缠绕的归途石拱门。击溃关底守卫【烬心巨像】后即可迈入下一层。", Color("5a9e3d")],
+	NodeKind.DESTINY_GATE: ["命运石之门", "❖", "destiny_gate", "铭刻因果律纹的古老石门。每座门可领取一次 +2 命运，并可消耗命运强化全队拼点硬币正面率（45% → 100%）。", Color("e0a938")],
+}
+
 static func kind_title(kind: int) -> String:
-	match kind:
-		NodeKind.SPAWN: return "旧入口"
-		NodeKind.BATTLE: return "普通遭遇"
-		NodeKind.ELITE: return "精英伏击"
-		NodeKind.SUPPLY: return "补给行囊"
-		NodeKind.EVENT: return "随机事件"
-		NodeKind.HIDEOUT: return "隐蔽树洞"
-		NodeKind.LOOKOUT: return "断枝高台"
-		NodeKind.DANGER: return "毒雾险地"
-		NodeKind.CENTER: return "烬心祭坛"
-		NodeKind.PASSAGE: return "林间空地"
-		NodeKind.CAMP: return "余火营地"
-		NodeKind.SHOP: return "废林行商"
-		NodeKind.SHRINE: return "御灵神龛"
-		NodeKind.FORGE: return "余烬锻台"
-		NodeKind.GAMBLE: return "迷雾博弈"
-		NodeKind.EXIT: return "归途石门"
-		NodeKind.DESTINY_GATE: return "命运石之门"
-		_: return "林间地点"
+	return NODE_INFO[kind][0] if NODE_INFO.has(kind) else "林间地点"
 
 static func kind_icon(kind: int) -> String:
-	match kind:
-		NodeKind.SPAWN: return "◇"
-		NodeKind.BATTLE: return "⚔"
-		NodeKind.ELITE: return "✦"
-		NodeKind.SUPPLY: return "✚"
-		NodeKind.EVENT: return "？"
-		NodeKind.HIDEOUT: return "☾"
-		NodeKind.LOOKOUT: return "◎"
-		NodeKind.DANGER: return "☣"
-		NodeKind.CENTER: return "❂"
-		NodeKind.PASSAGE: return "≡"
-		NodeKind.CAMP: return "▲"
-		NodeKind.SHOP: return "◈"
-		NodeKind.SHRINE: return "⛩"
-		NodeKind.FORGE: return "⚒"
-		NodeKind.GAMBLE: return "🎲"
-		NodeKind.EXIT: return "⚑"
-		NodeKind.DESTINY_GATE: return "❖"
-		_: return "•"
+	return NODE_INFO[kind][1] if NODE_INFO.has(kind) else "•"
 
 static func kind_key(kind: int) -> String:
-	match kind:
-		NodeKind.SPAWN: return "spawn"
-		NodeKind.BATTLE: return "battle"
-		NodeKind.ELITE: return "elite"
-		NodeKind.SUPPLY: return "supply"
-		NodeKind.EVENT: return "event"
-		NodeKind.HIDEOUT: return "hideout"
-		NodeKind.LOOKOUT: return "lookout"
-		NodeKind.DANGER: return "danger"
-		NodeKind.CENTER: return "center"
-		NodeKind.PASSAGE: return "passage"
-		NodeKind.CAMP: return "camp"
-		NodeKind.SHOP: return "shop"
-		NodeKind.SHRINE: return "shrine"
-		NodeKind.FORGE: return "forge"
-		NodeKind.GAMBLE: return "gamble"
-		NodeKind.EXIT: return "exit"
-		NodeKind.DESTINY_GATE: return "destiny_gate"
-		_: return "node"
+	return NODE_INFO[kind][2] if NODE_INFO.has(kind) else "node"
+
+static func kind_summary(kind: int) -> String:
+	return NODE_INFO[kind][3] if NODE_INFO.has(kind) else "林野中的一处静谧地标。"
+
+static func kind_color(kind: int) -> Color:
+	return NODE_INFO[kind][4] if NODE_INFO.has(kind) else Color("c99846")
 
 static func kind_tier(kind: int) -> int:
 	match kind:
@@ -257,48 +231,6 @@ static func kind_tier(kind: int) -> int:
 
 static func kind_texture_path(kind: int) -> String:
 	return "res://art/map/node_%s.png" % kind_key(kind)
-
-static func kind_summary(kind: int) -> String:
-	match kind:
-		NodeKind.SPAWN: return "阳光穿过林冠洒在石径起点，可在此整备队伍并掷骰出发。"
-		NodeKind.BATTLE: return "林间遭遇游荡敌兵。获胜可缴获 6 cost，并在战后休整恢复 6 生命。"
-		NodeKind.ELITE: return "强敌镇守的高危据点。击破可缴获 10 cost 并随机获得 1 件遗物。"
-		NodeKind.SUPPLY: return "旅人遗落的补给行囊，抵达即可拾取 +5 cost。"
-		NodeKind.EVENT: return "林间未知遗迹与偶遇，不同抉择对应稳妥收益或冒险回报。"
-		NodeKind.HIDEOUT: return "茂密枝叶掩映的静谧树洞。进入后隐蔽 2 回合且警戒度 −2。"
-		NodeKind.LOOKOUT: return "可俯瞰林野的高台。情报 +2，并在 2 回合内大幅扩展探索视野。"
-		NodeKind.DANGER: return "荆棘密布的险峻小径。警戒度 +1，但可在险处寻得 +6 cost。"
-		NodeKind.CENTER: return "蕴藏余烬核心的古老祭坛。击败守卫【烬心巨像】即可夺取烬核。"
-		NodeKind.PASSAGE: return "开阔平坦的林间空地（空节点），停留或经过后仍可自由向相邻格行动。"
-		NodeKind.CAMP: return "温暖安全的林间营火。可选生火休整（+10 HP、疲劳 −3）或搜集余烬（+6 cost）。"
-		NodeKind.SHOP: return "行商支起的林间摊位。可购买伤药、遗物、道具，或随时调整配队与卡牌。"
-		NodeKind.SHRINE: return "沐浴林光的古老石龛。可选圣泉洗礼（清疲劳并治疗重伤）或全体最大生命 +4。"
-		NodeKind.FORGE: return "余温尚存的林野锻台。可淬炼战铠（全体最大生命 +2）或熔铸催化剂。"
-		NodeKind.GAMBLE: return "游民摆下的骨骰赌局。消耗 4 cost 下注，有机会赢取 10 cost 或特制铅币。"
-		NodeKind.EXIT: return "藤蔓缠绕的归途石拱门。击溃关底守卫【烬心巨像】后即可迈入下一层。"
-		NodeKind.DESTINY_GATE: return "铭刻因果律纹的古老石门。每座门可领取一次 +2 命运，并可消耗命运强化全队拼点硬币正面率（45% → 100%）。"
-		_: return "林野中的一处静谧地标。"
-
-static func kind_color(kind: int) -> Color:
-	match kind:
-		NodeKind.SPAWN: return Color("7ab36b")
-		NodeKind.BATTLE: return Color("d45d48")
-		NodeKind.ELITE: return Color("c1292e")
-		NodeKind.SUPPLY: return Color("4c9f70")
-		NodeKind.EVENT: return Color("8d6bc1")
-		NodeKind.HIDEOUT: return Color("3f8452")
-		NodeKind.LOOKOUT: return Color("2fa4b8")
-		NodeKind.DANGER: return Color("9d447b")
-		NodeKind.CENTER: return Color("e07a16")
-		NodeKind.PASSAGE: return Color("7e9a59")
-		NodeKind.CAMP: return Color("d99126")
-		NodeKind.SHOP: return Color("2989b5")
-		NodeKind.SHRINE: return Color("d95b84")
-		NodeKind.FORGE: return Color("d96b1f")
-		NodeKind.GAMBLE: return Color("c9981a")
-		NodeKind.EXIT: return Color("5a9e3d")
-		NodeKind.DESTINY_GATE: return Color("e0a938")
-		_: return Color("c99846")
 
 static func route_color(kind: int) -> Color:
 	match kind:
@@ -330,7 +262,17 @@ func add_node(node: MapNode) -> void:
 		center_id = node.id
 
 func add_edge(edge: MapEdge) -> void:
+	if edges.has(edge.id):
+		var old: MapEdge = edges[edge.id]
+		_links[old.from_id].erase(old)
+		_links[old.to_id].erase(old)
 	edges[edge.id] = edge
+	for id in [edge.from_id, edge.to_id]:
+		if not _links.has(id):
+			var links: Array[MapEdge] = []
+			_links[id] = links
+		if not _links[id].has(edge):
+			_links[id].append(edge)
 
 func get_node(id: String) -> MapNode:
 	return nodes.get(id, null)
@@ -339,19 +281,15 @@ func get_edge(id: String) -> MapEdge:
 	return edges.get(id, null)
 
 func find_edge(a: String, b: String) -> MapEdge:
-	for e in edges.values():
-		var edge := e as MapEdge
-		if (edge.from_id == a and edge.to_id == b) or (edge.from_id == b and edge.to_id == a):
+	for edge in _links.get(a, []):
+		if edge.other(a) == b:
 			return edge
 	return null
 
 func get_links(node_id: String) -> Array[MapEdge]:
-	var result: Array[MapEdge] = []
-	for e in edges.values():
-		var edge := e as MapEdge
-		if edge.from_id == node_id or edge.to_id == node_id:
-			result.append(edge)
-	return result
+	if _links.has(node_id):
+		return _links[node_id].duplicate()
+	return []
 
 func get_neighbors(node_id: String, include_hidden: bool = false) -> Array[String]:
 	var result: Array[String] = []
@@ -372,7 +310,7 @@ func distance_between(from_id: String, to_id: String, include_shortcuts: bool = 
 		var current: String = queue.pop_front()
 		if current == to_id:
 			return dist[current]
-		for edge in get_links(current):
+		for edge: MapEdge in _links.get(current, []):
 			if not include_shortcuts and edge.kind == RouteKind.SHORTCUT:
 				continue
 			var nxt := edge.other(current)

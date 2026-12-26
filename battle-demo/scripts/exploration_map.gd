@@ -13,6 +13,12 @@ const VictoryView = preload("res://scripts/forest_victory_view.gd")
 
 signal exploration_finished
 
+const HuntRun = preload("res://scripts/hunt_run.gd")
+var hunt_mode := false
+var hunt_summary: Label
+var hunt_intents: Array[Label] = []
+var hunt_paths: Array = []
+
 var initial_lineup: Array = []
 var initial_deck: Array = []
 var initial_contract: String = "standard"
@@ -199,6 +205,32 @@ func _ready() -> void:
 
 func _setup_theme() -> void:
 	theme = MapVisuals.create_ember_theme(14)
+	if hunt_mode:
+		for state in ["normal", "hover", "pressed", "disabled"]:
+			var box := theme.get_stylebox(state, "Button") as StyleBoxFlat
+			box.bg_color = Color("264460") if state == "normal" else (Color("142237") if state == "disabled" else Color("345e7b"))
+			box.border_color = Color("476484")
+		theme.set_color("font_disabled_color", "Button", Color("91b3c9"))
+
+func _map_label(parent: Control, value: String, font_size: int, tint: Color) -> Label:
+	var label := Label.new()
+	label.text = value
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", tint)
+	parent.add_child(label)
+	return label
+
+func _map_row(parent: Control, gap: int) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", gap)
+	parent.add_child(row)
+	return row
+
+func _map_column(parent: Control, gap: int) -> VBoxContainer:
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", gap)
+	parent.add_child(column)
+	return column
 
 func _setup_layout() -> void:
 	var bg := ColorRect.new()
@@ -216,11 +248,9 @@ func _setup_layout() -> void:
 	add_child(root_hbox)
 
 	# === LEFT: Sunlit Forest Map Column (~74% width) ===
-	var left_col := VBoxContainer.new()
+	var left_col := _map_column(root_hbox, 8)
 	left_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	left_col.add_theme_constant_override("separation", 8)
-	root_hbox.add_child(left_col)
 
 	left_col.add_child(_build_party_top_bar())
 
@@ -228,7 +258,7 @@ func _setup_layout() -> void:
 	var map_frame := PanelContainer.new()
 	map_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	map_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	map_frame.add_theme_stylebox_override("panel", MapVisuals.make_box(Color("1c2419"), MapVisuals.BRASS_GOLD, 2, 10, 2, 2))
+	map_frame.add_theme_stylebox_override("panel", MapVisuals.make_box(Color("1c2419"), (Color("83b2e3") if hunt_mode else MapVisuals.BRASS_GOLD), 2, 10, 2, 2))
 	left_col.add_child(map_frame)
 
 	var map_clip := Control.new()
@@ -238,6 +268,8 @@ func _setup_layout() -> void:
 	map_frame.add_child(map_clip)
 
 	terrain_rect = TextureRect.new()
+	if hunt_mode:
+		terrain_rect.material = MapVisuals.moon_material()
 	terrain_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	terrain_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	terrain_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -305,21 +337,13 @@ func _apply_floor_terrain_texture(floor_level: int) -> void:
 
 func _build_party_top_bar() -> PanelContainer:
 	var hud := PanelContainer.new()
-	hud.add_theme_stylebox_override("panel", MapVisuals.make_box(MapVisuals.WALNUT_BG, MapVisuals.WALNUT_BORDER, 1, 8, 12, 6))
+	hud.add_theme_stylebox_override("panel", MapVisuals.make_box((Color("19273b") if hunt_mode else MapVisuals.WALNUT_BG), (Color("476484") if hunt_mode else MapVisuals.WALNUT_BORDER), 1, 8, 12, 6))
 
-	var hbox := HBoxContainer.new()
-	hbox.add_theme_constant_override("separation", 12)
-	hud.add_child(hbox)
+	var hbox := _map_row(hud, 12)
 
-	var team_title := Label.new()
-	team_title.text = "小队"
-	team_title.add_theme_font_size_override("font_size", 13)
-	team_title.add_theme_color_override("font_color", MapVisuals.SUN_GOLD)
-	hbox.add_child(team_title)
+	_map_label(hbox, "小队", 13, (Color("a2e6ef") if hunt_mode else MapVisuals.SUN_GOLD))
 
-	hud_team_container = HBoxContainer.new()
-	hud_team_container.add_theme_constant_override("separation", 10)
-	hbox.add_child(hud_team_container)
+	hud_team_container = _map_row(hbox, 10)
 
 	hbox.add_child(VSeparator.new())
 
@@ -329,44 +353,26 @@ func _build_party_top_bar() -> PanelContainer:
 	trays_scroll.follow_focus = true
 	hbox.add_child(trays_scroll)
 
-	var trays_box := HBoxContainer.new()
-	trays_box.add_theme_constant_override("separation", 10)
-	trays_scroll.add_child(trays_box)
+	var trays_box := _map_row(trays_scroll, 10)
 
-	var relic_label := Label.new()
-	relic_label.text = "遗物:"
-	relic_label.add_theme_font_size_override("font_size", 13)
-	relic_label.add_theme_color_override("font_color", MapVisuals.EMERALD_LIGHT)
-	trays_box.add_child(relic_label)
+	_map_label(trays_box, "遗物:", 13, MapVisuals.EMERALD_LIGHT)
 
-	relics_container = HBoxContainer.new()
-	relics_container.add_theme_constant_override("separation", 5)
-	trays_box.add_child(relics_container)
+	relics_container = _map_row(trays_box, 5)
 
-	var item_label := Label.new()
-	item_label.text = "道具:"
-	item_label.add_theme_font_size_override("font_size", 13)
-	item_label.add_theme_color_override("font_color", Color("f2a272"))
-	trays_box.add_child(item_label)
+	_map_label(trays_box, "道具:", 13, Color("f2a272"))
 
-	items_container = HBoxContainer.new()
-	items_container.add_theme_constant_override("separation", 5)
-	trays_box.add_child(items_container)
+	items_container = _map_row(trays_box, 5)
 	theme.set_type_variation("ItemShelfButton", "Button")
-	theme.set_stylebox("normal", "ItemShelfButton", MapVisuals.make_box(MapVisuals.WALNUT_DEEP, MapVisuals.WALNUT_BORDER, 1, 6, 3, 2))
+	theme.set_stylebox("normal", "ItemShelfButton", MapVisuals.make_box((Color("101729") if hunt_mode else MapVisuals.WALNUT_DEEP), (Color("476484") if hunt_mode else MapVisuals.WALNUT_BORDER), 1, 6, 3, 2))
 	theme.set_stylebox("hover", "ItemShelfButton", MapVisuals.make_box(Color("59432c"), GOLD, 1, 6, 3, 2))
 	theme.set_stylebox("pressed", "ItemShelfButton", MapVisuals.make_box(Color("695034"), GOLD, 2, 6, 3, 2))
 	theme.set_constant("icon_max_width", "ItemShelfButton", 27)
 
 	destiny_pill = PanelContainer.new()
-	destiny_pill.add_theme_stylebox_override("panel", MapVisuals.make_box(Color("291f15"), MapVisuals.BRASS_GOLD, 1, 10, 10, 3))
+	destiny_pill.add_theme_stylebox_override("panel", MapVisuals.make_box(Color("101729") if hunt_mode else Color("291f15"), (Color("83b2e3") if hunt_mode else MapVisuals.BRASS_GOLD), 1, 10, 10, 3))
 	hbox.add_child(destiny_pill)
 
-	destiny_label = Label.new()
-	destiny_label.text = "◆ 命运 0/10 · 正面率 45%"
-	destiny_label.add_theme_font_size_override("font_size", 13)
-	destiny_label.add_theme_color_override("font_color", MapVisuals.SUN_GOLD)
-	destiny_pill.add_child(destiny_label)
+	destiny_label = _map_label(destiny_pill, "◆ 命运 0/10 · 正面率 45%", 13, (Color("a2e6ef") if hunt_mode else MapVisuals.SUN_GOLD))
 
 	return hud
 
@@ -374,57 +380,33 @@ func _build_right_sidebar() -> PanelContainer:
 	var sidebar := PanelContainer.new()
 	sidebar.custom_minimum_size = Vector2(296, 0)
 	sidebar.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	sidebar.add_theme_stylebox_override("panel", MapVisuals.make_box(MapVisuals.WALNUT_BG, MapVisuals.BRASS_GOLD, 2, 10, 12, 10))
+	sidebar.add_theme_stylebox_override("panel", MapVisuals.make_box((Color("19273b") if hunt_mode else MapVisuals.WALNUT_BG), (Color("83b2e3") if hunt_mode else MapVisuals.BRASS_GOLD), 2, 10, 12, 10))
 
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 8)
-	sidebar.add_child(vbox)
+	var vbox := _map_column(sidebar, 8)
 
 	# 1. Floor Header & Resource Summary
-	var header_row := HBoxContainer.new()
-	header_row.add_theme_constant_override("separation", 8)
-	vbox.add_child(header_row)
+	var header_row := _map_row(vbox, 8)
 
-	floor_badge = Label.new()
-	floor_badge.text = "🚩 第 1 层 · 晨雾翠林"
+	floor_badge = _map_label(header_row, "▸ 第 1 层 · 晨雾翠林", 15, (Color("a2e6ef") if hunt_mode else MapVisuals.SUN_GOLD))
 	floor_badge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	floor_badge.add_theme_font_size_override("font_size", 15)
-	floor_badge.add_theme_color_override("font_color", MapVisuals.SUN_GOLD)
-	header_row.add_child(floor_badge)
 
-	core_badge = Label.new()
-	core_badge.text = "🔥 烬核"
-	core_badge.add_theme_font_size_override("font_size", 13)
-	core_badge.add_theme_color_override("font_color", Color("ff9f1c"))
+	core_badge = _map_label(header_row, "◆ 烬核", 13, Color("ff9f1c"))
 	core_badge.visible = false
-	header_row.add_child(core_badge)
 
 	var res_panel := PanelContainer.new()
-	res_panel.add_theme_stylebox_override("panel", MapVisuals.make_box(Color("271d14"), MapVisuals.WALNUT_BORDER, 1, 7, 10, 6))
+	res_panel.add_theme_stylebox_override("panel", MapVisuals.make_box(Color("121f36") if hunt_mode else Color("271d14"), (Color("476484") if hunt_mode else MapVisuals.WALNUT_BORDER), 1, 7, 10, 6))
 	vbox.add_child(res_panel)
 
-	var res_vbox := VBoxContainer.new()
-	res_vbox.add_theme_constant_override("separation", 4)
-	res_panel.add_child(res_vbox)
+	var res_vbox := _map_column(res_panel, 4)
 
-	var top_res := HBoxContainer.new()
-	top_res.add_theme_constant_override("separation", 10)
-	res_vbox.add_child(top_res)
+	var top_res := _map_row(res_vbox, 10)
 
-	cost_label = Label.new()
+	cost_label = _map_label(top_res, "", 16, (Color("a2e6ef") if hunt_mode else MapVisuals.SUN_GOLD))
 	cost_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cost_label.add_theme_font_size_override("font_size", 16)
-	cost_label.add_theme_color_override("font_color", MapVisuals.SUN_GOLD)
-	top_res.add_child(cost_label)
 
-	actions_label = Label.new()
-	actions_label.add_theme_font_size_override("font_size", 13)
-	actions_label.add_theme_color_override("font_color", MapVisuals.EMERALD_LIGHT)
-	top_res.add_child(actions_label)
+	actions_label = _map_label(top_res, "", 13, MapVisuals.EMERALD_LIGHT)
 
-	var sub_res := HBoxContainer.new()
-	sub_res.add_theme_constant_override("separation", 12)
-	res_vbox.add_child(sub_res)
+	var sub_res := _map_row(res_vbox, 12)
 
 	fatigue_label = Label.new()
 	fatigue_label.add_theme_font_size_override("font_size", 12)
@@ -434,18 +416,11 @@ func _build_right_sidebar() -> PanelContainer:
 	alert_label.add_theme_font_size_override("font_size", 12)
 	sub_res.add_child(alert_label)
 
-	intel_label = Label.new()
+	intel_label = _map_label(sub_res, "", 12, Color("6fd8e6"))
 	intel_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	intel_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	intel_label.add_theme_font_size_override("font_size", 12)
-	intel_label.add_theme_color_override("font_color", Color("6fd8e6"))
-	sub_res.add_child(intel_label)
 
-	destiny_side_label = Label.new()
-	destiny_side_label.text = "◆ 命运 0/10  ·  我方拼点正面率 45%"
-	destiny_side_label.add_theme_font_size_override("font_size", 12)
-	destiny_side_label.add_theme_color_override("font_color", MapVisuals.SUN_GOLD)
-	res_vbox.add_child(destiny_side_label)
+	destiny_side_label = _map_label(res_vbox, "◆ 命运 0/10  ·  我方拼点正面率 45%", 12, (Color("a2e6ef") if hunt_mode else MapVisuals.SUN_GOLD))
 
 	# 2. Sculpted 1d4 Action Dice Tray + Primary Turn Controls
 	dice_tray_canvas = Control.new()
@@ -455,12 +430,10 @@ func _build_right_sidebar() -> PanelContainer:
 	dice_tray_canvas.gui_input.connect(_on_dice_tray_input)
 	vbox.add_child(dice_tray_canvas)
 
-	var turn_btns := HBoxContainer.new()
-	turn_btns.add_theme_constant_override("separation", 8)
-	vbox.add_child(turn_btns)
+	var turn_btns := _map_row(vbox, 8)
 
 	roll_dice_button = Button.new()
-	roll_dice_button.text = "🎲 掷行动骰 (1d4)"
+	roll_dice_button.text = "◆ 掷行动骰 (1d4)"
 	roll_dice_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	roll_dice_button.custom_minimum_size = Vector2(0, 36)
 	roll_dice_button.pressed.connect(_on_roll_dice_pressed)
@@ -472,90 +445,69 @@ func _build_right_sidebar() -> PanelContainer:
 	end_turn_button.pressed.connect(_on_end_turn_pressed)
 	turn_btns.add_child(end_turn_button)
 
-	# 3. Warm Parchment Location Inspection Card
+	# 3. Location Inspection Card (parchment in Day, slate in Moon to eliminate glare)
 	var inspect_panel := PanelContainer.new()
-	inspect_panel.add_theme_stylebox_override("panel", MapVisuals.make_box(MapVisuals.PARCHMENT, MapVisuals.BRASS_GOLD, 2, 8, 10, 8))
+	inspect_panel.add_theme_stylebox_override("panel", MapVisuals.make_box((Color("1b2f4a") if hunt_mode else MapVisuals.PARCHMENT), (Color("6ea4cf") if hunt_mode else MapVisuals.BRASS_GOLD), 2, 8, 10, 8))
 	vbox.add_child(inspect_panel)
 
-	var inspect_vbox := VBoxContainer.new()
-	inspect_vbox.add_theme_constant_override("separation", 5)
-	inspect_panel.add_child(inspect_vbox)
+	var inspect_vbox := _map_column(inspect_panel, 5)
 
-	var inspect_head := HBoxContainer.new()
-	inspect_head.add_theme_constant_override("separation", 8)
-	inspect_vbox.add_child(inspect_head)
+	var inspect_head := _map_row(inspect_vbox, 8)
 
 	inspect_icon_canvas = Control.new()
 	inspect_icon_canvas.custom_minimum_size = Vector2(42, 42)
 	inspect_icon_canvas.draw.connect(_on_inspect_icon_draw)
 	inspect_head.add_child(inspect_icon_canvas)
 
-	var title_stack := VBoxContainer.new()
+	var title_stack := _map_column(inspect_head, 1)
 	title_stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title_stack.add_theme_constant_override("separation", 1)
-	inspect_head.add_child(title_stack)
 
-	inspect_title_label = Label.new()
-	inspect_title_label.add_theme_font_size_override("font_size", 15)
-	inspect_title_label.add_theme_color_override("font_color", MapVisuals.INK_DARK)
-	title_stack.add_child(inspect_title_label)
+	inspect_title_label = _map_label(title_stack, "", 15, MapVisuals.CREAM_TEXT if hunt_mode else MapVisuals.INK_DARK)
 
-	inspect_kind_label = Label.new()
-	inspect_kind_label.add_theme_font_size_override("font_size", 12)
-	inspect_kind_label.add_theme_color_override("font_color", MapVisuals.INK_MUTED)
-	title_stack.add_child(inspect_kind_label)
+	inspect_kind_label = _map_label(title_stack, "", 12, Color("9cb9d6") if hunt_mode else MapVisuals.INK_MUTED)
 
-	inspect_status_label = Label.new()
-	inspect_status_label.add_theme_font_size_override("font_size", 12)
-	inspect_status_label.add_theme_color_override("font_color", Color("336e3b"))
-	inspect_vbox.add_child(inspect_status_label)
+	inspect_status_label = _map_label(inspect_vbox, "", 12, Color("7be0c3") if hunt_mode else Color("336e3b"))
 
-	inspect_desc_label = Label.new()
+	inspect_desc_label = _map_label(inspect_vbox, "", 12, Color("d8e6f5") if hunt_mode else MapVisuals.INK_DARK)
 	inspect_desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	inspect_desc_label.custom_minimum_size = Vector2(0, 44)
-	inspect_desc_label.add_theme_font_size_override("font_size", 12)
-	inspect_desc_label.add_theme_color_override("font_color", MapVisuals.INK_DARK)
-	inspect_vbox.add_child(inspect_desc_label)
 
 	# 4. Compact Expedition Journal Feed
 	var journal_panel := PanelContainer.new()
 	journal_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	journal_panel.add_theme_stylebox_override("panel", MapVisuals.make_box(Color("271d14"), MapVisuals.WALNUT_BORDER, 1, 7, 9, 7))
+	journal_panel.add_theme_stylebox_override("panel", MapVisuals.make_box(Color("121f36") if hunt_mode else Color("271d14"), (Color("476484") if hunt_mode else MapVisuals.WALNUT_BORDER), 1, 7, 9, 7))
 	vbox.add_child(journal_panel)
 
-	var j_vbox := VBoxContainer.new()
-	j_vbox.add_theme_constant_override("separation", 4)
-	journal_panel.add_child(j_vbox)
+	var j_vbox := _map_column(journal_panel, 4)
 
-	var j_title := Label.new()
-	j_title.text = "📖 探险手记"
-	j_title.add_theme_font_size_override("font_size", 12)
-	j_title.add_theme_color_override("font_color", MapVisuals.SUN_GOLD)
-	j_vbox.add_child(j_title)
+	if hunt_mode:
+		hunt_summary = _map_label(j_vbox, "", 14, Color("a2e6ef"))
+		for tint in [Color("ffac90"), Color("dfb7ff")]:
+			var line := _map_label(j_vbox, "", 13, tint)
+			line.tooltip_text = "按当前位置结束回合，每名猎人独立投 1d4。沿途经过你也会接战。"
+			hunt_intents.append(line)
+		_map_label(j_vbox, "箭头标出本轮最远路线，越淡越难到达", 11, Color("a1b8d0"))
+		j_vbox.add_child(HSeparator.new())
+	_map_label(j_vbox, "追猎记录" if hunt_mode else "◈ 探险手记", 12, (Color("a2e6ef") if hunt_mode else MapVisuals.SUN_GOLD))
 
-	journal_label = Label.new()
+	journal_label = _map_label(j_vbox, "", 13, Color("dfd2b5"))
 	journal_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	journal_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	journal_label.clip_text = true
-	journal_label.add_theme_font_size_override("font_size", 11)
-	journal_label.add_theme_color_override("font_color", Color("dfd2b5"))
-	j_vbox.add_child(journal_label)
 
 	# 5. Sidebar Footer Utility Actions
 	deck_viewer_button = Button.new()
-	deck_viewer_button.text = "🃏 牌库 (8/20)"
-	deck_viewer_button.add_theme_color_override("font_color", MapVisuals.SUN_GOLD)
+	deck_viewer_button.text = "◈ 牌库 (8/20)"
+	deck_viewer_button.add_theme_color_override("font_color", (Color("a2e6ef") if hunt_mode else MapVisuals.SUN_GOLD))
 	deck_viewer_button.pressed.connect(func() -> void: _open_deck_viewer(false))
 	vbox.add_child(deck_viewer_button)
 
 	opening_lineup_button = Button.new()
-	opening_lineup_button.text = "👥 开局配队与卡牌"
+	opening_lineup_button.text = "◆ 开局配队与卡牌"
 	opening_lineup_button.pressed.connect(_open_lineup_modal)
 	vbox.add_child(opening_lineup_button)
 
-	var footer_btns := HBoxContainer.new()
-	footer_btns.add_theme_constant_override("separation", 8)
-	vbox.add_child(footer_btns)
+	var footer_btns := _map_row(vbox, 8)
 
 	restart_button = Button.new()
 	restart_button.text = "重开探索"
@@ -575,17 +527,11 @@ func _build_right_sidebar() -> PanelContainer:
 
 func _build_bottom_bar() -> PanelContainer:
 	var bar := PanelContainer.new()
-	bar.add_theme_stylebox_override("panel", MapVisuals.make_box(MapVisuals.WALNUT_BG, MapVisuals.WALNUT_BORDER, 1, 7, 12, 6))
+	bar.add_theme_stylebox_override("panel", MapVisuals.make_box((Color("19273b") if hunt_mode else MapVisuals.WALNUT_BG), (Color("476484") if hunt_mode else MapVisuals.WALNUT_BORDER), 1, 7, 12, 6))
 
-	var hbox := HBoxContainer.new()
-	hbox.add_theme_constant_override("separation", 10)
-	bar.add_child(hbox)
+	var hbox := _map_row(bar, 10)
 
-	var tag := Label.new()
-	tag.text = "☀"
-	tag.add_theme_font_size_override("font_size", 14)
-	tag.add_theme_color_override("font_color", MapVisuals.SUN_GOLD)
-	hbox.add_child(tag)
+	_map_label(hbox, "☾" if hunt_mode else "☀", 14, (Color("a2e6ef") if hunt_mode else MapVisuals.SUN_GOLD))
 
 	log_label = Label.new()
 	log_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -606,26 +552,16 @@ func _build_modal_panel() -> void:
 	modal_panel.add_theme_stylebox_override("panel", MapVisuals.make_box(Color("2d2217"), MapVisuals.SUN_GOLD, 2, 10, 18, 16))
 	add_child(modal_panel)
 
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 8)
-	modal_panel.add_child(vbox)
+	var vbox := _map_column(modal_panel, 8)
 
-	modal_title = Label.new()
-	modal_title.add_theme_font_size_override("font_size", 18)
-	modal_title.add_theme_color_override("font_color", GOLD)
-	vbox.add_child(modal_title)
+	modal_title = _map_label(vbox, "", 18, GOLD)
 
-	modal_desc = Label.new()
+	modal_desc = _map_label(vbox, "", 13, MapVisuals.CREAM_TEXT)
 	modal_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	modal_desc.add_theme_font_size_override("font_size", 13)
-	modal_desc.add_theme_color_override("font_color", MapVisuals.CREAM_TEXT)
-	vbox.add_child(modal_desc)
 
 	vbox.add_child(HSeparator.new())
 
-	var btn_box := VBoxContainer.new()
-	btn_box.add_theme_constant_override("separation", 6)
-	vbox.add_child(btn_box)
+	var btn_box := _map_column(vbox, 6)
 
 	modal_btn_1 = Button.new()
 	modal_btn_1.pressed.connect(_on_modal_choice.bind(0))
@@ -640,26 +576,16 @@ func _build_modal_panel() -> void:
 	btn_box.add_child(modal_btn_3)
 
 	# Shop Teammate Revival Section (shown only in shop when party members are knocked out)
-	shop_revive_section = VBoxContainer.new()
-	shop_revive_section.add_theme_constant_override("separation", 6)
+	shop_revive_section = _map_column(btn_box, 6)
 	shop_revive_section.visible = false
-	btn_box.add_child(shop_revive_section)
 
 	# Shop Card Shelf & Card Removal Section (shown only in shop)
-	shop_cards_section = VBoxContainer.new()
-	shop_cards_section.add_theme_constant_override("separation", 6)
+	shop_cards_section = _map_column(btn_box, 6)
 	shop_cards_section.visible = false
-	btn_box.add_child(shop_cards_section)
 
-	var shop_card_hdr := Label.new()
-	shop_card_hdr.text = "── 符卡货架（独立交易，不占物资额度） ──"
-	shop_card_hdr.add_theme_font_size_override("font_size", 12)
-	shop_card_hdr.add_theme_color_override("font_color", MapVisuals.SUN_GOLD)
-	shop_cards_section.add_child(shop_card_hdr)
+	_map_label(shop_cards_section, "── 符卡货架（独立交易，不占物资额度） ──", 12, MapVisuals.SUN_GOLD)
 
-	var offers_row := HBoxContainer.new()
-	offers_row.add_theme_constant_override("separation", 6)
-	shop_cards_section.add_child(offers_row)
+	var offers_row := _map_row(shop_cards_section, 6)
 
 	shop_card_buttons.clear()
 	for i in 3:
@@ -700,14 +626,10 @@ func _build_modal_panel() -> void:
 	leave_button = modal_leave_btn
 
 func _build_destiny_gate_section(parent: VBoxContainer) -> void:
-	destiny_gate_section = VBoxContainer.new()
-	destiny_gate_section.add_theme_constant_override("separation", 8)
+	destiny_gate_section = _map_column(parent, 8)
 	destiny_gate_section.visible = false
-	parent.add_child(destiny_gate_section)
 
-	var cards_row := HBoxContainer.new()
-	cards_row.add_theme_constant_override("separation", 12)
-	destiny_gate_section.add_child(cards_row)
+	var cards_row := _map_row(destiny_gate_section, 12)
 
 	# Left Card: 节点交互 (领取命运 + 强化全队)
 	var left_card := PanelContainer.new()
@@ -715,28 +637,18 @@ func _build_destiny_gate_section(parent: VBoxContainer) -> void:
 	left_card.add_theme_stylebox_override("panel", MapVisuals.make_box(Color("241b13"), MapVisuals.WALNUT_BORDER, 1, 10, 12, 10))
 	cards_row.add_child(left_card)
 
-	var lv := VBoxContainer.new()
-	lv.add_theme_constant_override("separation", 8)
-	left_card.add_child(lv)
+	var lv := _map_column(left_card, 8)
 
 	var lh := HBoxContainer.new()
 	lv.add_child(lh)
 
-	var lt := Label.new()
-	lt.text = "节点交互"
+	var lt := _map_label(lh, "节点交互", 15, MapVisuals.CREAM_TEXT)
 	lt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lt.add_theme_font_size_override("font_size", 15)
-	lt.add_theme_color_override("font_color", MapVisuals.CREAM_TEXT)
-	lh.add_child(lt)
 
 	var bal_pill_a := PanelContainer.new()
 	bal_pill_a.add_theme_stylebox_override("panel", MapVisuals.make_box(Color("1c150f"), MapVisuals.BRASS_GOLD, 1, 10, 8, 2))
 	lh.add_child(bal_pill_a)
-	destiny_modal_balance_a = Label.new()
-	destiny_modal_balance_a.text = "◆ 命运 0/10"
-	destiny_modal_balance_a.add_theme_font_size_override("font_size", 12)
-	destiny_modal_balance_a.add_theme_color_override("font_color", MapVisuals.SUN_GOLD)
-	bal_pill_a.add_child(destiny_modal_balance_a)
+	destiny_modal_balance_a = _map_label(bal_pill_a, "◆ 命运 0/10", 12, MapVisuals.SUN_GOLD)
 
 	lv.add_child(HSeparator.new())
 
@@ -745,27 +657,15 @@ func _build_destiny_gate_section(parent: VBoxContainer) -> void:
 	claim_box.add_theme_stylebox_override("panel", MapVisuals.make_box(MapVisuals.PARCHMENT, MapVisuals.BRASS_GOLD, 1, 8, 12, 10))
 	lv.add_child(claim_box)
 
-	var claim_h := HBoxContainer.new()
-	claim_h.add_theme_constant_override("separation", 8)
-	claim_box.add_child(claim_h)
+	var claim_h := _map_row(claim_box, 8)
 
-	var claim_text_v := VBoxContainer.new()
+	var claim_text_v := _map_column(claim_h, 2)
 	claim_text_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	claim_text_v.add_theme_constant_override("separation", 2)
-	claim_h.add_child(claim_text_v)
 
-	destiny_claim_title_lbl = Label.new()
-	destiny_claim_title_lbl.text = "领取命运 +2"
-	destiny_claim_title_lbl.add_theme_font_size_override("font_size", 16)
-	destiny_claim_title_lbl.add_theme_color_override("font_color", MapVisuals.INK_DARK)
-	claim_text_v.add_child(destiny_claim_title_lbl)
+	destiny_claim_title_lbl = _map_label(claim_text_v, "领取命运 +2", 16, MapVisuals.INK_DARK)
 
-	destiny_claim_sub_lbl = Label.new()
-	destiny_claim_sub_lbl.text = "每座门可领取一次"
+	destiny_claim_sub_lbl = _map_label(claim_text_v, "每座门可领取一次", 11, MapVisuals.INK_MUTED)
 	destiny_claim_sub_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	destiny_claim_sub_lbl.add_theme_font_size_override("font_size", 11)
-	destiny_claim_sub_lbl.add_theme_color_override("font_color", MapVisuals.INK_MUTED)
-	claim_text_v.add_child(destiny_claim_sub_lbl)
 
 	destiny_claim_btn = Button.new()
 	destiny_claim_btn.text = "领取 +2"
@@ -779,32 +679,16 @@ func _build_destiny_gate_section(parent: VBoxContainer) -> void:
 	upg_box.add_theme_stylebox_override("panel", MapVisuals.make_box(Color("1c140d"), MapVisuals.BRASS_GOLD, 1, 8, 12, 10))
 	lv.add_child(upg_box)
 
-	var upg_h := HBoxContainer.new()
-	upg_h.add_theme_constant_override("separation", 8)
-	upg_box.add_child(upg_h)
+	var upg_h := _map_row(upg_box, 8)
 
-	var upg_text_v := VBoxContainer.new()
+	var upg_text_v := _map_column(upg_h, 2)
 	upg_text_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	upg_text_v.add_theme_constant_override("separation", 2)
-	upg_h.add_child(upg_text_v)
 
-	var upg_title := Label.new()
-	upg_title.text = "强化全队"
-	upg_title.add_theme_font_size_override("font_size", 16)
-	upg_title.add_theme_color_override("font_color", MapVisuals.CREAM_TEXT)
-	upg_text_v.add_child(upg_title)
+	_map_label(upg_text_v, "强化全队", 16, MapVisuals.CREAM_TEXT)
 
-	var upg_cap := Label.new()
-	upg_cap.text = "拼点正面率"
-	upg_cap.add_theme_font_size_override("font_size", 11)
-	upg_cap.add_theme_color_override("font_color", Color("b8a88c"))
-	upg_text_v.add_child(upg_cap)
+	_map_label(upg_text_v, "拼点正面率", 11, Color("b8a88c"))
 
-	destiny_upgrade_rate_lbl = Label.new()
-	destiny_upgrade_rate_lbl.text = "45% → 60%"
-	destiny_upgrade_rate_lbl.add_theme_font_size_override("font_size", 15)
-	destiny_upgrade_rate_lbl.add_theme_color_override("font_color", MapVisuals.SUN_GOLD)
-	upg_text_v.add_child(destiny_upgrade_rate_lbl)
+	destiny_upgrade_rate_lbl = _map_label(upg_text_v, "45% → 60%", 15, MapVisuals.SUN_GOLD)
 
 	destiny_upgrade_btn = Button.new()
 	destiny_upgrade_btn.text = "花费 2 命运"
@@ -819,28 +703,18 @@ func _build_destiny_gate_section(parent: VBoxContainer) -> void:
 	right_card.add_theme_stylebox_override("panel", MapVisuals.make_box(Color("241b13"), MapVisuals.WALNUT_BORDER, 1, 10, 12, 10))
 	cards_row.add_child(right_card)
 
-	var rv := VBoxContainer.new()
-	rv.add_theme_constant_override("separation", 8)
-	right_card.add_child(rv)
+	var rv := _map_column(right_card, 8)
 
 	var rh := HBoxContainer.new()
 	rv.add_child(rh)
 
-	var rt := Label.new()
-	rt.text = "下场战斗"
+	var rt := _map_label(rh, "下场战斗", 15, MapVisuals.CREAM_TEXT)
 	rt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rt.add_theme_font_size_override("font_size", 15)
-	rt.add_theme_color_override("font_color", MapVisuals.CREAM_TEXT)
-	rh.add_child(rt)
 
 	var bal_pill_b := PanelContainer.new()
 	bal_pill_b.add_theme_stylebox_override("panel", MapVisuals.make_box(Color("1c150f"), MapVisuals.BRASS_GOLD, 1, 10, 8, 2))
 	rh.add_child(bal_pill_b)
-	destiny_modal_balance_b = Label.new()
-	destiny_modal_balance_b.text = "◆ 命运 0/10"
-	destiny_modal_balance_b.add_theme_font_size_override("font_size", 12)
-	destiny_modal_balance_b.add_theme_color_override("font_color", MapVisuals.SUN_GOLD)
-	bal_pill_b.add_child(destiny_modal_balance_b)
+	destiny_modal_balance_b = _map_label(bal_pill_b, "◆ 命运 0/10", 12, MapVisuals.SUN_GOLD)
 
 	rv.add_child(HSeparator.new())
 
@@ -849,53 +723,28 @@ func _build_destiny_gate_section(parent: VBoxContainer) -> void:
 	prev_box.add_theme_stylebox_override("panel", MapVisuals.make_box(MapVisuals.PARCHMENT, MapVisuals.BRASS_GOLD, 1, 8, 14, 12))
 	rv.add_child(prev_box)
 
-	var pv := VBoxContainer.new()
-	pv.add_theme_constant_override("separation", 6)
-	prev_box.add_child(pv)
+	var pv := _map_column(prev_box, 6)
 
-	var p_cap := Label.new()
-	p_cap.text = "我方拼点硬币正面率"
-	p_cap.add_theme_font_size_override("font_size", 13)
-	p_cap.add_theme_color_override("font_color", MapVisuals.INK_MUTED)
-	pv.add_child(p_cap)
+	_map_label(pv, "我方拼点硬币正面率", 13, MapVisuals.INK_MUTED)
 
 	var rate_row := HBoxContainer.new()
 	pv.add_child(rate_row)
 
-	destiny_preview_rate_lbl = Label.new()
-	destiny_preview_rate_lbl.text = "45%"
+	destiny_preview_rate_lbl = _map_label(rate_row, "45%", 32, MapVisuals.INK_DARK)
 	destiny_preview_rate_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	destiny_preview_rate_lbl.add_theme_font_size_override("font_size", 32)
-	destiny_preview_rate_lbl.add_theme_color_override("font_color", MapVisuals.INK_DARK)
-	rate_row.add_child(destiny_preview_rate_lbl)
 
-	var max_lbl := Label.new()
-	max_lbl.text = "满级 100%"
+	var max_lbl := _map_label(rate_row, "满级 100%", 12, MapVisuals.INK_MUTED)
 	max_lbl.size_flags_vertical = Control.SIZE_SHRINK_END
-	max_lbl.add_theme_font_size_override("font_size", 12)
-	max_lbl.add_theme_color_override("font_color", MapVisuals.INK_MUTED)
-	rate_row.add_child(max_lbl)
 
 	pv.add_child(HSeparator.new())
 
-	var p_note1 := Label.new()
-	p_note1.text = "全队参与拼点的技能均生效"
-	p_note1.add_theme_font_size_override("font_size", 13)
-	p_note1.add_theme_color_override("font_color", MapVisuals.INK_DARK)
-	pv.add_child(p_note1)
+	_map_label(pv, "全队参与拼点的技能均生效", 13, MapVisuals.INK_DARK)
 
-	destiny_preview_sub_lbl = Label.new()
-	destiny_preview_sub_lbl.text = "强化跨战斗、跨层与换队员保留"
-	destiny_preview_sub_lbl.add_theme_font_size_override("font_size", 11)
-	destiny_preview_sub_lbl.add_theme_color_override("font_color", MapVisuals.INK_MUTED)
-	pv.add_child(destiny_preview_sub_lbl)
+	destiny_preview_sub_lbl = _map_label(pv, "强化跨战斗、跨层与换队员保留", 11, MapVisuals.INK_MUTED)
 
-	destiny_gate_feedback = Label.new()
+	destiny_gate_feedback = _map_label(destiny_gate_section, "", 12, Color("f0d999"))
 	destiny_gate_feedback.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	destiny_gate_feedback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	destiny_gate_feedback.add_theme_font_size_override("font_size", 12)
-	destiny_gate_feedback.add_theme_color_override("font_color", Color("f0d999"))
-	destiny_gate_section.add_child(destiny_gate_feedback)
 
 func _build_card_reward_modal() -> void:
 	card_reward_panel = PanelContainer.new()
@@ -907,33 +756,19 @@ func _build_card_reward_modal() -> void:
 	card_reward_panel.add_theme_stylebox_override("panel", MapVisuals.make_box(Color("2b2016"), MapVisuals.SUN_GOLD, 2, 12, 20, 16))
 	add_child(card_reward_panel)
 
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 10)
-	card_reward_panel.add_child(vbox)
+	var vbox := _map_column(card_reward_panel, 10)
 
-	var title := Label.new()
-	title.text = "✨ 战利品符卡 · 三选一"
+	var title := _map_label(vbox, "✨ 战利品符卡 · 三选一", 21, GOLD)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 21)
-	title.add_theme_color_override("font_color", GOLD)
-	vbox.add_child(title)
 
-	card_reward_subtitle = Label.new()
+	card_reward_subtitle = _map_label(vbox, "", 13, Color("dfd2b5"))
 	card_reward_subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	card_reward_subtitle.add_theme_font_size_override("font_size", 13)
-	card_reward_subtitle.add_theme_color_override("font_color", Color("dfd2b5"))
-	vbox.add_child(card_reward_subtitle)
 
-	card_reward_container = HBoxContainer.new()
+	card_reward_container = _map_row(vbox, 12)
 	card_reward_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	card_reward_container.add_theme_constant_override("separation", 12)
-	vbox.add_child(card_reward_container)
 
-	card_reward_feedback = Label.new()
+	card_reward_feedback = _map_label(vbox, "", 13, Color("ff8c7a"))
 	card_reward_feedback.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	card_reward_feedback.add_theme_font_size_override("font_size", 13)
-	card_reward_feedback.add_theme_color_override("font_color", Color("ff8c7a"))
-	vbox.add_child(card_reward_feedback)
 
 	var footer := CenterContainer.new()
 	vbox.add_child(footer)
@@ -956,18 +791,13 @@ func _build_deck_viewer_modal() -> void:
 	deck_viewer_panel.add_theme_stylebox_override("panel", MapVisuals.make_box(Color("2b2016"), MapVisuals.SUN_GOLD, 2, 12, 18, 16))
 	add_child(deck_viewer_panel)
 
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 8)
-	deck_viewer_panel.add_child(vbox)
+	var vbox := _map_column(deck_viewer_panel, 8)
 
 	var head := HBoxContainer.new()
 	vbox.add_child(head)
 
-	deck_viewer_title = Label.new()
+	deck_viewer_title = _map_label(head, "", 19, GOLD)
 	deck_viewer_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	deck_viewer_title.add_theme_font_size_override("font_size", 19)
-	deck_viewer_title.add_theme_color_override("font_color", GOLD)
-	head.add_child(deck_viewer_title)
 
 	deck_viewer_close_btn = Button.new()
 	deck_viewer_close_btn.text = "关闭"
@@ -975,10 +805,7 @@ func _build_deck_viewer_modal() -> void:
 	deck_viewer_close_btn.pressed.connect(_close_deck_viewer)
 	head.add_child(deck_viewer_close_btn)
 
-	deck_viewer_subtitle = Label.new()
-	deck_viewer_subtitle.add_theme_font_size_override("font_size", 13)
-	deck_viewer_subtitle.add_theme_color_override("font_color", Color("dfd2b5"))
-	vbox.add_child(deck_viewer_subtitle)
+	deck_viewer_subtitle = _map_label(vbox, "", 13, Color("dfd2b5"))
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -992,10 +819,7 @@ func _build_deck_viewer_modal() -> void:
 	deck_viewer_grid.add_theme_constant_override("v_separation", 8)
 	scroll.add_child(deck_viewer_grid)
 
-	deck_viewer_feedback = Label.new()
-	deck_viewer_feedback.add_theme_font_size_override("font_size", 13)
-	deck_viewer_feedback.add_theme_color_override("font_color", Color("ff8c7a"))
-	vbox.add_child(deck_viewer_feedback)
+	deck_viewer_feedback = _map_label(vbox, "", 13, Color("ff8c7a"))
 
 	deck_viewer_panel.visible = false
 
@@ -1009,19 +833,13 @@ func _build_forge_enchant_modal() -> void:
 	forge_enchant_panel.add_theme_stylebox_override("panel", MapVisuals.make_box(Color("261c14"), MapVisuals.SUN_GOLD, 2, 12, 18, 16))
 	add_child(forge_enchant_panel)
 
-	var root_v := VBoxContainer.new()
-	root_v.add_theme_constant_override("separation", 8)
-	forge_enchant_panel.add_child(root_v)
+	var root_v := _map_column(forge_enchant_panel, 8)
 
 	var head := HBoxContainer.new()
 	root_v.add_child(head)
 
-	forge_enchant_title = Label.new()
-	forge_enchant_title.text = "⚒ 林野锻台 · 符卡附魔"
+	forge_enchant_title = _map_label(head, "⚒ 林野锻台 · 符卡附魔", 19, GOLD)
 	forge_enchant_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	forge_enchant_title.add_theme_font_size_override("font_size", 19)
-	forge_enchant_title.add_theme_color_override("font_color", GOLD)
-	head.add_child(forge_enchant_title)
 
 	forge_enchant_close_btn = Button.new()
 	forge_enchant_close_btn.text = "返回锻台"
@@ -1029,69 +847,44 @@ func _build_forge_enchant_modal() -> void:
 	forge_enchant_close_btn.pressed.connect(_close_forge_enchant)
 	head.add_child(forge_enchant_close_btn)
 
-	forge_enchant_subtitle = Label.new()
-	forge_enchant_subtitle.text = "消耗 4 cost 为一张出战符卡镌刻强力符文；覆盖旧符文无退款，附魔随卡牌跨层继承。"
-	forge_enchant_subtitle.add_theme_font_size_override("font_size", 13)
-	forge_enchant_subtitle.add_theme_color_override("font_color", Color("dfd2b5"))
-	root_v.add_child(forge_enchant_subtitle)
+	forge_enchant_subtitle = _map_label(root_v, "消耗 4 cost 为一张出战符卡镌刻强力符文；覆盖旧符文无退款，附魔随卡牌跨层继承。", 13, Color("dfd2b5"))
 
-	var cols := HBoxContainer.new()
+	var cols := _map_row(root_v, 12)
 	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	cols.add_theme_constant_override("separation", 12)
-	root_v.add_child(cols)
 
 	# Left col: Card list
-	var left_v := VBoxContainer.new()
+	var left_v := _map_column(cols, 6)
 	left_v.custom_minimum_size.x = 410
 	left_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left_v.add_theme_constant_override("separation", 6)
-	cols.add_child(left_v)
 
-	var card_header := Label.new()
-	card_header.text = "第一步：选择牌库中的出战符卡"
-	card_header.add_theme_font_size_override("font_size", 13)
-	card_header.add_theme_color_override("font_color", MapVisuals.BRASS_GOLD)
-	left_v.add_child(card_header)
+	_map_label(left_v, "第一步：选择牌库中的出战符卡", 13, MapVisuals.BRASS_GOLD)
 
 	var card_scroll := ScrollContainer.new()
 	card_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	card_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	left_v.add_child(card_scroll)
 
-	forge_card_scroll_box = VBoxContainer.new()
+	forge_card_scroll_box = _map_column(card_scroll, 6)
 	forge_card_scroll_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	forge_card_scroll_box.add_theme_constant_override("separation", 6)
-	card_scroll.add_child(forge_card_scroll_box)
 
 	# Right col: Rune choices
-	var right_v := VBoxContainer.new()
+	var right_v := _map_column(cols, 6)
 	right_v.custom_minimum_size.x = 410
 	right_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right_v.add_theme_constant_override("separation", 6)
-	cols.add_child(right_v)
 
-	var rune_header := Label.new()
-	rune_header.text = "第二步：选择要镌刻的符文（5 选 1）"
-	rune_header.add_theme_font_size_override("font_size", 13)
-	rune_header.add_theme_color_override("font_color", MapVisuals.BRASS_GOLD)
-	right_v.add_child(rune_header)
+	_map_label(right_v, "第二步：选择要镌刻的符文（5 选 1）", 13, MapVisuals.BRASS_GOLD)
 
 	var rune_scroll := ScrollContainer.new()
 	rune_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	rune_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	right_v.add_child(rune_scroll)
 
-	forge_rune_container = VBoxContainer.new()
+	forge_rune_container = _map_column(rune_scroll, 6)
 	forge_rune_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	forge_rune_container.add_theme_constant_override("separation", 6)
-	rune_scroll.add_child(forge_rune_container)
 
 	# Feedback & confirm button
-	forge_enchant_feedback = Label.new()
+	forge_enchant_feedback = _map_label(root_v, "", 13, Color("f0d999"))
 	forge_enchant_feedback.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	forge_enchant_feedback.add_theme_font_size_override("font_size", 13)
-	forge_enchant_feedback.add_theme_color_override("font_color", Color("f0d999"))
-	root_v.add_child(forge_enchant_feedback)
 
 	var foot := CenterContainer.new()
 	root_v.add_child(foot)
@@ -1114,26 +907,16 @@ func _build_item_detail_modal() -> void:
 	item_detail_panel.add_theme_stylebox_override("panel", MapVisuals.make_box(Color("2d2217"), MapVisuals.SUN_GOLD, 2, 10, 16, 14))
 	add_child(item_detail_panel)
 
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 8)
-	item_detail_panel.add_child(vbox)
+	var vbox := _map_column(item_detail_panel, 8)
 
-	item_detail_title = Label.new()
-	item_detail_title.add_theme_font_size_override("font_size", 17)
-	item_detail_title.add_theme_color_override("font_color", GOLD)
-	vbox.add_child(item_detail_title)
+	item_detail_title = _map_label(vbox, "", 17, GOLD)
 
-	item_detail_type = Label.new()
-	item_detail_type.add_theme_font_size_override("font_size", 12)
-	item_detail_type.add_theme_color_override("font_color", MapVisuals.EMERALD_LIGHT)
-	vbox.add_child(item_detail_type)
+	item_detail_type = _map_label(vbox, "", 12, MapVisuals.EMERALD_LIGHT)
 
 	vbox.add_child(HSeparator.new())
 
-	var detail_body := HBoxContainer.new()
-	detail_body.add_theme_constant_override("separation", 14)
+	var detail_body := _map_row(vbox, 14)
 	detail_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	vbox.add_child(detail_body)
 	item_detail_art = TextureRect.new()
 	item_detail_art.custom_minimum_size = Vector2(116, 116)
 	item_detail_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -1141,17 +924,12 @@ func _build_item_detail_modal() -> void:
 	item_detail_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	detail_body.add_child(item_detail_art)
 
-	item_detail_desc = Label.new()
+	item_detail_desc = _map_label(detail_body, "", 13, MapVisuals.CREAM_TEXT)
 	item_detail_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	item_detail_desc.add_theme_font_size_override("font_size", 13)
-	item_detail_desc.add_theme_color_override("font_color", MapVisuals.CREAM_TEXT)
 	item_detail_desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	item_detail_desc.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	detail_body.add_child(item_detail_desc)
 
-	var btn_box := HBoxContainer.new()
-	btn_box.add_theme_constant_override("separation", 10)
-	vbox.add_child(btn_box)
+	var btn_box := _map_row(vbox, 10)
 
 	item_detail_use_btn = Button.new()
 	item_detail_use_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1181,14 +959,9 @@ func _build_next_floor_modal() -> void:
 	next_floor_panel.add_theme_stylebox_override("panel", MapVisuals.make_box(MapVisuals.WALNUT_BG, MapVisuals.SUN_GOLD, 2, 12, 26, 22))
 	add_child(next_floor_panel)
 
-	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 14)
-	next_floor_panel.add_child(column)
+	var column := _map_column(next_floor_panel, 14)
 
-	next_floor_title = Label.new()
-	next_floor_title.add_theme_font_size_override("font_size", 28)
-	next_floor_title.add_theme_color_override("font_color", MapVisuals.CREAM_TEXT)
-	column.add_child(next_floor_title)
+	next_floor_title = _map_label(column, "", 28, MapVisuals.CREAM_TEXT)
 
 	next_floor_desc = Label.new()
 	next_floor_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1196,9 +969,7 @@ func _build_next_floor_modal() -> void:
 	column.add_child(next_floor_desc)
 	column.add_child(HSeparator.new())
 
-	var choices := HBoxContainer.new()
-	choices.add_theme_constant_override("separation", 12)
-	column.add_child(choices)
+	var choices := _map_row(column, 12)
 	var group := ButtonGroup.new()
 	for key in ForestRun.ENEMY_MODIFIERS:
 		var modifier: Dictionary = ForestRun.ENEMY_MODIFIERS[key]
@@ -1241,26 +1012,14 @@ func _build_lineup_modal() -> void:
 	lineup_modal_panel.add_theme_stylebox_override("panel", MapVisuals.make_box(Color("2b2016"), MapVisuals.SUN_GOLD, 2, 10, 16, 14))
 	add_child(lineup_modal_panel)
 
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 10)
-	lineup_modal_panel.add_child(vbox)
+	var vbox := _map_column(lineup_modal_panel, 10)
 
-	lineup_modal_title = Label.new()
-	lineup_modal_title.text = "👥 队伍阵容与携带卡牌配置"
-	lineup_modal_title.add_theme_font_size_override("font_size", 18)
-	lineup_modal_title.add_theme_color_override("font_color", GOLD)
-	vbox.add_child(lineup_modal_title)
+	lineup_modal_title = _map_label(vbox, "👥 队伍阵容与携带卡牌配置", 18, GOLD)
 
-	var sub := Label.new()
-	sub.text = "选择 1～3 名出战队员（保留各队员当前生命），并勾选本场携带的技能符卡。"
-	sub.add_theme_font_size_override("font_size", 13)
-	sub.add_theme_color_override("font_color", Color("dfd2b5"))
-	vbox.add_child(sub)
+	_map_label(vbox, "选择 1～3 名出战队员（保留各队员当前生命），并勾选本场携带的技能符卡。", 13, Color("dfd2b5"))
 
-	var columns := HBoxContainer.new()
-	columns.add_theme_constant_override("separation", 14)
+	var columns := _map_row(vbox, 14)
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	vbox.add_child(columns)
 
 	# Left: Heroes
 	var left_panel := PanelContainer.new()
@@ -1268,15 +1027,9 @@ func _build_lineup_modal() -> void:
 	left_panel.add_theme_stylebox_override("panel", MapVisuals.make_box(Color("36281b"), MapVisuals.WALNUT_BORDER, 1, 7, 10, 8))
 	columns.add_child(left_panel)
 
-	var left_vbox := VBoxContainer.new()
-	left_vbox.add_theme_constant_override("separation", 6)
-	left_panel.add_child(left_vbox)
+	var left_vbox := _map_column(left_panel, 6)
 
-	var left_title := Label.new()
-	left_title.text = "出战队员 (1~3人)"
-	left_title.add_theme_font_size_override("font_size", 14)
-	left_title.add_theme_color_override("font_color", MapVisuals.EMERALD_LIGHT)
-	left_vbox.add_child(left_title)
+	_map_label(left_vbox, "出战队员 (1~3人)", 14, MapVisuals.EMERALD_LIGHT)
 
 	var roles_scroll := ScrollContainer.new()
 	roles_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1309,30 +1062,20 @@ func _build_lineup_modal() -> void:
 	right_panel.add_theme_stylebox_override("panel", MapVisuals.make_box(Color("36281b"), MapVisuals.WALNUT_BORDER, 1, 7, 10, 8))
 	columns.add_child(right_panel)
 
-	var right_vbox := VBoxContainer.new()
-	right_vbox.add_theme_constant_override("separation", 6)
-	right_panel.add_child(right_vbox)
+	var right_vbox := _map_column(right_panel, 6)
 
-	var right_title := Label.new()
-	right_title.text = "携带技能符卡"
-	right_title.add_theme_font_size_override("font_size", 14)
-	right_title.add_theme_color_override("font_color", Color("f2a272"))
-	right_vbox.add_child(right_title)
+	_map_label(right_vbox, "携带技能符卡", 14, Color("f2a272"))
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	right_vbox.add_child(scroll)
 
-	lineup_card_container = VBoxContainer.new()
+	lineup_card_container = _map_column(scroll, 4)
 	lineup_card_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lineup_card_container.add_theme_constant_override("separation", 4)
-	scroll.add_child(lineup_card_container)
 
 	# Footer
-	var footer := HBoxContainer.new()
-	footer.add_theme_constant_override("separation", 12)
-	vbox.add_child(footer)
+	var footer := _map_row(vbox, 12)
 
 	lineup_summary_label = Label.new()
 	lineup_summary_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1377,47 +1120,25 @@ func _open_card_reward_modal() -> void:
 		card_panel.add_theme_stylebox_override("panel", MapVisuals.make_box(MapVisuals.PARCHMENT, r_col, 2, 10, 12, 12))
 		card_reward_container.add_child(card_panel)
 
-		var cvbox := VBoxContainer.new()
-		cvbox.add_theme_constant_override("separation", 6)
-		card_panel.add_child(cvbox)
+		var cvbox := _map_column(card_panel, 6)
 
 		var top_row := HBoxContainer.new()
 		cvbox.add_child(top_row)
 
-		var rar_tag := Label.new()
-		rar_tag.text = "【%s】" % r_lbl
+		var rar_tag := _map_label(top_row, "【%s】" % r_lbl, 12, r_col.darkened(0.28))
 		rar_tag.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		rar_tag.add_theme_font_size_override("font_size", 12)
-		rar_tag.add_theme_color_override("font_color", r_col.darkened(0.28))
-		top_row.add_child(rar_tag)
 
-		var cost_tag := Label.new()
-		cost_tag.text = "%d cost" % int(skill.get("cost", 0))
-		cost_tag.add_theme_font_size_override("font_size", 13)
-		cost_tag.add_theme_color_override("font_color", Color("8a5e1d"))
-		top_row.add_child(cost_tag)
+		_map_label(top_row, "%d cost" % int(skill.get("cost", 0)), 13, Color("8a5e1d"))
 
-		var name_lbl := Label.new()
-		name_lbl.text = String(skill.get("name", key))
-		name_lbl.add_theme_font_size_override("font_size", 17)
-		name_lbl.add_theme_color_override("font_color", MapVisuals.INK_DARK)
-		cvbox.add_child(name_lbl)
+		_map_label(cvbox, String(skill.get("name", key)), 17, MapVisuals.INK_DARK)
 
-		var owner_lbl := Label.new()
-		owner_lbl.text = "%s · 持有 %d/%d" % [CardPool.card_owner_label(key), cur_copies, copy_lim]
-		owner_lbl.add_theme_font_size_override("font_size", 12)
-		owner_lbl.add_theme_color_override("font_color", MapVisuals.INK_MUTED)
-		cvbox.add_child(owner_lbl)
+		_map_label(cvbox, "%s · 持有 %d/%d" % [CardPool.card_owner_label(key), cur_copies, copy_lim], 12, MapVisuals.INK_MUTED)
 
 		cvbox.add_child(HSeparator.new())
 
-		var desc_lbl := Label.new()
-		desc_lbl.text = CardPool.card_summary_text(key)
+		var desc_lbl := _map_label(cvbox, CardPool.card_summary_text(key), 12, MapVisuals.INK_DARK)
 		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		desc_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		desc_lbl.add_theme_font_size_override("font_size", 12)
-		desc_lbl.add_theme_color_override("font_color", MapVisuals.INK_DARK)
-		cvbox.add_child(desc_lbl)
 
 		var pick_btn := Button.new()
 		pick_btn.text = "收入牌库" if cap_res.ok else "已达上限"
@@ -1490,48 +1211,26 @@ func _open_deck_viewer(remove_mode: bool = false) -> void:
 		card_box.add_theme_stylebox_override("panel", MapVisuals.make_box(MapVisuals.PARCHMENT, r_col, 2, 8, 9, 8))
 		deck_viewer_grid.add_child(card_box)
 
-		var vb := VBoxContainer.new()
-		vb.add_theme_constant_override("separation", 4)
-		card_box.add_child(vb)
+		var vb := _map_column(card_box, 4)
 
 		var hrow := HBoxContainer.new()
 		vb.add_child(hrow)
 
-		var n_lbl := Label.new()
-		n_lbl.text = "%s" % String(skill.get("name", key))
+		var n_lbl := _map_label(hrow, "%s" % String(skill.get("name", key)), 14, MapVisuals.INK_DARK)
 		n_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		n_lbl.add_theme_font_size_override("font_size", 14)
-		n_lbl.add_theme_color_override("font_color", MapVisuals.INK_DARK)
-		hrow.add_child(n_lbl)
 
-		var c_lbl := Label.new()
-		c_lbl.text = "%d费" % int(skill.get("cost", 0))
-		c_lbl.add_theme_font_size_override("font_size", 12)
-		c_lbl.add_theme_color_override("font_color", Color("8a5e1d"))
-		hrow.add_child(c_lbl)
+		_map_label(hrow, "%d费" % int(skill.get("cost", 0)), 12, Color("8a5e1d"))
 
-		var meta_lbl := Label.new()
-		meta_lbl.text = "%s · %s" % [CardPool.rarity_label(key), CardPool.card_owner_label(key)]
-		meta_lbl.add_theme_font_size_override("font_size", 11)
-		meta_lbl.add_theme_color_override("font_color", r_col.darkened(0.30))
-		vb.add_child(meta_lbl)
+		_map_label(vb, "%s · %s" % [CardPool.rarity_label(key), CardPool.card_owner_label(key)], 11, r_col.darkened(0.30))
 
 		var inst: Dictionary = run.get_card_instance(idx) if run else {}
 		var enchant_id: String = String(inst.get("enchant", ""))
 		if not enchant_id.is_empty() and ForestRun.RUNE_META.has(enchant_id):
 			var rune_info: Dictionary = ForestRun.RUNE_META[enchant_id]
-			var ench_lbl := Label.new()
-			ench_lbl.text = "✦ 符文【%s】%s" % [rune_info.name, rune_info.desc]
-			ench_lbl.add_theme_font_size_override("font_size", 11)
-			ench_lbl.add_theme_color_override("font_color", Color("7b2cbf"))
-			vb.add_child(ench_lbl)
+			_map_label(vb, "✦ 符文【%s】%s" % [rune_info.name, rune_info.desc], 11, Color("7b2cbf"))
 
-		var d_lbl := Label.new()
-		d_lbl.text = CardPool.card_summary_text(key)
+		var d_lbl := _map_label(vb, CardPool.card_summary_text(key), 11, MapVisuals.INK_MUTED)
 		d_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		d_lbl.add_theme_font_size_override("font_size", 11)
-		d_lbl.add_theme_color_override("font_color", MapVisuals.INK_MUTED)
-		vb.add_child(d_lbl)
 
 		if remove_mode:
 			var rbtn := Button.new()
@@ -1773,7 +1472,7 @@ func _use_item_in_exploration(item_id: String, item_idx: int) -> void:
 		_refresh_ui()
 	elif item_id == "gambler_die":
 		run.items.remove_at(item_idx)
-		var d := (randi() % 6) + 1
+		var d := run.item_rng.randi_range(1, 6)
 		if d % 2 == 1:
 			run.carried_cost += 6
 			carried_cost = run.carried_cost
@@ -1834,7 +1533,7 @@ func _select_enemy_modifier(key: String) -> void:
 func _on_advance_next_floor_pressed() -> void:
 	if run == null or not run.can_advance_to_next_floor(selected_enemy_modifier):
 		return
-	var new_seed := int(Time.get_unix_time_from_system() * 1000) ^ randi()
+	var new_seed := run.next_floor_seed()
 	var new_map: ForestMapGraph = ForestRandomGenerator.generate_grid(new_seed, run.floor_level + 1)
 	if not run.advance_to_next_floor(new_map, new_seed, selected_enemy_modifier):
 		return
@@ -1858,6 +1557,9 @@ func _show_expedition_victory() -> void:
 		return
 	victory_view = VictoryView.new()
 	victory_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if hunt_mode:
+		victory_view.hunt_turns = run.turn
+		victory_view.defeated = (run as HuntRun).hunters.count("")
 	victory_view.cleared_floors = run.floor_level
 	victory_view.total_floors = ForestRun.MAX_FLOOR
 	victory_view.modifier_count = run.enemy_modifiers.size()
@@ -1940,11 +1642,7 @@ func _refresh_lineup_modal() -> void:
 		var owner_keys := unique_keys.filter(func(k: String) -> bool: return DemoBattleRules.card_owner(k) == owner)
 		if owner_keys.is_empty():
 			continue
-		var sec_lbl := Label.new()
-		sec_lbl.text = "── 全队通用 ──" if owner == -1 else "── %s 专属 ──" % roster[owner].name
-		sec_lbl.add_theme_font_size_override("font_size", 12)
-		sec_lbl.add_theme_color_override("font_color", MapVisuals.EMERALD_LIGHT if owner == -1 else Color("7ed9e6"))
-		lineup_card_container.add_child(sec_lbl)
+		_map_label(lineup_card_container, "── 全队通用 ──" if owner == -1 else "── %s 专属 ──" % roster[owner].name, 12, MapVisuals.EMERALD_LIGHT if owner == -1 else Color("7ed9e6"))
 		for key in owner_keys:
 			var skill: Dictionary = DemoBattleRules.SKILLS[key]
 			var copies := CardPool.count_copies(collected, key)
@@ -2021,13 +1719,16 @@ func _start_new_run() -> void:
 
 	var seed_val := initial_seed if initial_seed >= 0 else (int(Time.get_unix_time_from_system() * 1000) ^ randi())
 	var map: ForestMapGraph = ForestRandomGenerator.generate_floor1_grid(seed_val)
-	run = ForestRun.new()
+	run = HuntRun.new() if hunt_mode else ForestRun.new()
 	if not initial_lineup.is_empty():
 		run.initialize(map, 0, ["mercury_die"], ["field_poultice", "dense_smoke"], seed_val, initial_lineup, initial_deck)
 	else:
 		run.initialize(map, 0, ["mercury_die"], ["field_poultice", "dense_smoke"], seed_val)
 	if initial_contract != "standard":
 		run.apply_contract(initial_contract)
+	if hunt_mode:
+		(run as HuntRun).begin_hunt(seed_val)
+		restart_button.text = "重开追猎"
 
 	carried_hp.clear()
 	for hp in run.party_hp:
@@ -2046,15 +1747,10 @@ func _rebuild_team_hud() -> void:
 
 	var hero_colors := [Color("f0bd65"), Color("78cad2"), Color("99d17b")]
 	for i in run.party_names.size():
-		var chip := VBoxContainer.new()
+		var chip := _map_column(hud_team_container, 3)
 		chip.custom_minimum_size = Vector2(96, 30)
-		chip.add_theme_constant_override("separation", 3)
-		hud_team_container.add_child(chip)
 
-		var lbl := Label.new()
-		lbl.add_theme_font_size_override("font_size", 12)
-		lbl.add_theme_color_override("font_color", hero_colors[i % hero_colors.size()])
-		chip.add_child(lbl)
+		var lbl := _map_label(chip, "", 12, hero_colors[i % hero_colors.size()])
 		hero_hp_labels.append(lbl)
 
 		var bar := ProgressBar.new()
@@ -2071,11 +1767,7 @@ func _rebuild_team_hud() -> void:
 		var syn_pill := PanelContainer.new()
 		syn_pill.add_theme_stylebox_override("panel", MapVisuals.make_box(Color("3b2c1d"), MapVisuals.BRASS_GOLD, 1, 6, 8, 3))
 		syn_pill.tooltip_text = TeamSynergy.summary_line(run.lineup)
-		var syn_lbl := Label.new()
-		syn_lbl.text = syn_text
-		syn_lbl.add_theme_font_size_override("font_size", 11)
-		syn_lbl.add_theme_color_override("font_color", MapVisuals.SUN_GOLD)
-		syn_pill.add_child(syn_lbl)
+		_map_label(syn_pill, syn_text, 11, MapVisuals.SUN_GOLD)
 		hud_team_container.add_child(syn_pill)
 
 func _process(delta: float) -> void:
@@ -2133,7 +1825,7 @@ func _on_inspect_icon_draw() -> void:
 func _on_dice_tray_draw() -> void:
 	if run == null:
 		return
-	MapVisuals.draw_dice_tray(dice_tray_canvas, run, is_rolling_dice, dice_anim_face, pulse_time, get_theme_default_font())
+	MapVisuals.draw_dice_tray(dice_tray_canvas, run, is_rolling_dice, dice_anim_face, pulse_time, get_theme_default_font(), hunt_mode)
 
 func _on_dice_tray_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
@@ -2175,7 +1867,9 @@ func _on_map_canvas_draw() -> void:
 			var r_info := run.preview_route_to(route_target_id)
 			if r_info.ok and int(r_info.steps) >= 1:
 				active_route = r_info.path
-		MapVisuals.draw_grid_map(map_canvas, run, rect, hovered_cell, active_route, pulse_time, font)
+		MapVisuals.draw_grid_map(map_canvas, run, rect, hovered_cell, active_route, pulse_time, font, hunt_mode)
+		if hunt_mode:
+			_draw_hunters(rect, font)
 	else:
 		# 2. Soft airy cream-white morning mist clouds over unexplored nodes
 		MapVisuals.draw_morning_mist(map_canvas, run, w, h, pulse_time, run.floor_level)
@@ -2223,6 +1917,36 @@ func _on_map_canvas_draw() -> void:
 		map_canvas.draw_rect(pill_rect, Color(MapVisuals.WALNUT_DEEP, 0.88), true)
 		map_canvas.draw_rect(pill_rect, border_col, false, 2.0)
 		map_canvas.draw_string(font, Vector2(pill_rect.position.x + 16.0, pill_rect.position.y + (18.0 if run.map.is_grid else 20.0)), banner_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, MapVisuals.CREAM_TEXT)
+
+func _draw_hunters(rect: Rect2, font: Font) -> void:
+	var hunt := run as HuntRun
+	var layout := MapVisuals.compute_grid_layout(rect, run.map.grid_size)
+	for i in hunt_paths.size():
+		var path: Array = hunt_paths[i]
+		for step in range(1, path.size()):
+			var a := MapVisuals.grid_cell_center(layout, run.map.cell_of(path[step - 1]))
+			var b := MapVisuals.grid_cell_center(layout, run.map.cell_of(path[step]))
+			var dir := (b - a).normalized()
+			var side := dir.orthogonal()
+			var mid := (a + b) * 0.5 + side * (-9 if i == 0 else 9)
+			var tint := Color("ff9474") if i == 0 else Color("e8a9ff")
+			tint.a = 1.0 - (step - 1) * 0.18
+			var arrow := PackedVector2Array([mid - dir*4 + side*6, mid + dir*4, mid - dir*4 - side*6])
+			map_canvas.draw_polyline(arrow, Color("0a1626cc"), 6.0, true)
+			map_canvas.draw_polyline(arrow, tint, 3.0, true)
+	for i in hunt.hunters.size():
+		var id := hunt.hunters[i]
+		if id.is_empty():
+			continue
+		var tile := MapVisuals.grid_cell_rect(layout, run.map.cell_of(id))
+		var r := minf(tile.size.x * 0.16, 16.0)
+		var point := tile.position + Vector2(r if i == 0 else tile.size.x - r, r)
+		var banner := PackedVector2Array()
+		for offset in [Vector2(-1,-1),Vector2(1,-1),Vector2(1,0.7),Vector2(0,1.24),Vector2(-1,0.7),Vector2(-1,-1)]:
+			banner.append(point + offset * r)
+		map_canvas.draw_colored_polygon(banner, Color("9c3024") if i == 0 else Color("653564"))
+		map_canvas.draw_polyline(banner, Color("ffe3a3"), 1.8, true)
+		map_canvas.draw_string(font, point + Vector2(-r,r * 0.33), "追" if i == 0 else "截", HORIZONTAL_ALIGNMENT_CENTER, r * 2, int(r * 1.2), Color.WHITE)
 
 func _on_map_canvas_input(event: InputEvent) -> void:
 	if run == null or run.map == null:
@@ -2417,7 +2141,9 @@ func _handle_node_clicked(node_id: String) -> void:
 		route_target_id = ""
 		route_preview_path.clear()
 		_refresh_ui()
-		if run.in_battle:
+		if run.won_expedition:
+			_show_expedition_victory()
+		elif run.in_battle:
 			_start_battle(run.current_encounter)
 		elif not run.pending.is_empty():
 			_open_modal(run.pending)
@@ -2783,7 +2509,8 @@ func _refresh_dice_ui() -> void:
 		roll_dice_button.tooltip_text = "第 %d 回合掷出 %d%s，共 %d 步。" % [run.turn, run.last_dice_raw, ("（高疲劳 −%d）" % run.last_dice_penalty) if run.last_dice_penalty > 0 else "", run.action_budget]
 	end_turn_button.disabled = ui_locked or run.finished or run.in_battle or not run.pending.is_empty()
 	if not end_turn_button.disabled and run.dice_rolled and run.actions_left == 0:
-		end_turn_button.add_theme_stylebox_override("normal", MapVisuals.make_box(Color("8a5e1d"), GOLD, 2, 6, 10, 6))
+		var fill := Color("236181") if hunt_mode else Color("8a5e1d")
+		end_turn_button.add_theme_stylebox_override("normal", MapVisuals.make_box(fill, Color("a2e6ef") if hunt_mode else GOLD, 2, 6, 10, 6))
 	else:
 		end_turn_button.remove_theme_stylebox_override("normal")
 	if is_instance_valid(dice_tray_canvas):
@@ -2872,6 +2599,27 @@ func _refresh_ui() -> void:
 	core_badge.visible = run.ember_core
 
 	log_label.text = run.message
+	if hunt_mode:
+		var hunt := run as HuntRun
+		floor_badge.text = "月下星猎   /   第 %d 回合   ·   I6 撤离" % run.turn
+		fatigue_label.text = "疲劳 %d" % run.fatigue
+		alert_label.add_theme_color_override("font_color", Color("ff9f84"))
+		intel_label.add_theme_color_override("font_color", Color("e6afff"))
+		alert_label.text = "追击者 · %s" % (hunt.hunters[0] if hunt.hunters[0] else "退场")
+		intel_label.text = "截击者 · %s" % (hunt.hunters[1] if hunt.hunters[1] else "退场")
+		alert_label.tooltip_text = "追击者每轮走 1～4 格。隐蔽时改追树洞。"
+		intel_label.tooltip_text = "截击者先到 H6，再转为追击"
+		hunt_summary.text = "结束回合后，猎人行动" if run.hidden_turns == 0 else "结束回合  ·  隐蔽剩 %d 次" % run.hidden_turns
+		if run.turn == 1:
+			hunt_summary.text = "双猎待命 · 结束回合后出发"
+		hunt_paths = [hunt.pursuit_path(0), hunt.pursuit_path(1)]
+		if run.finished:
+			hunt_summary.text = "已撤离" if run.won_expedition else "追猎失败  ·  可重开"
+		for i in hunt_intents.size():
+			hunt_intents[i].visible = not run.finished
+			hunt_intents[i].text = hunt.pursuit_hint(i)
+		if run.turn == 1:
+			roll_dice_button.text = "先手  ·  剩 %d 格" % run.actions_left
 	opening_lineup_button.visible = _at_run_start()
 	if is_instance_valid(deck_viewer_button):
 		deck_viewer_button.text = "🃏 牌库 (%d/%d)" % [run.deck.size(), CardPool.MAX_DECK_SIZE]
@@ -2936,12 +2684,14 @@ func _start_battle(encounter: int) -> void:
 		battle.exploration_run = run
 		battle.battle_finished.connect(_on_exploration_battle_finished)
 	add_child(battle)
+	if hunt_mode and (run as HuntRun).opponent >= 0:
+		battle.log_label.text = run.message + " 击败后永久退场，获得 6 Cost。"
 	if battle.exploration_run == null:
 		battle.battle.cost = carried_cost
 		for i in mini(carried_hp.size(), battle.battle.heroes.size()):
 			battle.battle.heroes[i].hp = carried_hp[i]
 		battle._refresh(battle.battle.snapshot())
-	for control in [battle.encounter_button, battle.team_button, battle.zixi_button, battle.zixingyc_button, battle.restart_button, battle.setup_button]:
+	for control in [battle.encounter_button, battle.team_button, battle.zixi_button, battle.zixingyc_button, battle.pufufu_button, battle.restart_button, battle.setup_button]:
 		if control != null:
 			control.hide()
 	return_button.visible = false
@@ -2977,6 +2727,10 @@ func _return_from_battle() -> void:
 			_show_expedition_victory()
 		elif run.pending == "card_reward" and not run.pending_card_rewards.is_empty():
 			_open_card_reward_modal()
+		elif run.in_battle:
+			_start_battle(run.current_encounter)
+		elif not run.pending.is_empty():
+			_open_modal(run.pending)
 		elif run.floor_cleared:
 			_show_next_floor_modal()
 		return

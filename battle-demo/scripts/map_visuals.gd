@@ -20,6 +20,26 @@ const EMERALD_LIGHT := Color("6bc275")
 const CRIMSON_WARN := Color("cf4036")
 const AQUA_INTEL := Color("2fa6b8")
 
+enum Light { DAY, MOON, EMBER }
+const LIGHTS := [
+	{"base": Color("211a14"), "panel": WALNUT_DEEP, "button": Color("3e3022"), "rim": Color("9d7948"), "paper": PARCHMENT, "sun": SUN_GOLD, "terrain": Color.WHITE, "title": "晨曦林野"},
+	{"base": Color("14283f"), "panel": Color("101729"), "button": Color("264460"), "rim": Color("305476"), "paper": Color("d5e1ee"), "sun": Color("a2e6ef"), "terrain": Color("6683cd"), "title": "月下星猎"},
+	{"base": Color("291413"), "panel": Color("201316"), "button": Color("512622"), "rim": Color("904326"), "paper": Color("ffe8c4"), "sun": Color("ffb958"), "terrain": Color("ee894b"), "title": "烬火黄昏"}
+]
+
+static func moon_material() -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = Shader.new()
+	material.shader.code = """
+		shader_type canvas_item;
+		void fragment() {
+			vec3 c = texture(TEXTURE, UV).rgb;
+			float luma = dot(c, vec3(0.30, 0.59, 0.11));
+			COLOR = vec4(vec3(0.025, 0.09, 0.19) + vec3(0.33, 0.56, 0.85) * pow(luma, 1.6), 1.0);
+		}
+	"""
+	return material
+
 static var _icon_cache: Dictionary = {}
 
 static func floor_theme(floor_level: int) -> Dictionary:
@@ -528,19 +548,25 @@ static func draw_node_emblem(canvas: Control, kind: int, c: Vector2, r: float, c
 				var w_step := r * (0.78 - float(s) * 0.18)
 				canvas.draw_line(c + Vector2(-w_step, y), c + Vector2(w_step, y), col, 2.4, true)
 
-static func draw_dice_tray(canvas: Control, run: RefCounted, is_rolling: bool, anim_face: int, pulse_time: float, font: Font) -> void:
+static func draw_dice_tray(canvas: Control, run: RefCounted, is_rolling: bool, anim_face: int, pulse_time: float, font: Font, moon: bool = false) -> void:
+	var gold := Color("a2e6ef") if moon else SUN_GOLD
+	var brass := Color("83b2e3") if moon else BRASS_GOLD
 	var rect := canvas.get_rect()
 	var w := rect.size.x
 	var h := rect.size.y
 	if w < 20 or h < 20 or run == null:
 		return
 
-	# Warm parchment tray surface with subtle inlaid brass corners
+	# Tray surface harmonized with Day parchment vs Moonlit slate
 	var inner := Rect2(2, 2, w - 4, h - 4)
-	canvas.draw_rect(inner, PARCHMENT, true)
-	var border_col := SUN_GOLD if (run.can_roll_action_dice() or is_rolling) else BRASS_GOLD
+	var tray_fill := Color("1b2f4a") if moon else PARCHMENT
+	var title_col := Color("eaf4ff") if moon else INK_DARK
+	var sub_col := Color("9cb9d6") if moon else INK_MUTED
+	var warn_col := Color("ff8e7a") if moon else CRIMSON_WARN
+	canvas.draw_rect(inner, tray_fill, true)
+	var border_col := gold if (run.can_roll_action_dice() or is_rolling) else Color(brass, 0.72)
 	canvas.draw_rect(inner, border_col, false, 2.0)
-	canvas.draw_rect(Rect2(6, 6, w - 12, h - 12), Color(BRASS_GOLD, 0.38), false, 1.0)
+	canvas.draw_rect(Rect2(6, 6, w - 12, h - 12), Color(brass, 0.34), false, 1.0)
 
 	# Sculpted die center (left-center) + status & step beads (right side)
 	var die_center := Vector2(54.0, h * 0.5)
@@ -556,7 +582,7 @@ static func draw_dice_tray(canvas: Control, run: RefCounted, is_rolling: bool, a
 	# Radiant golden aura when ready to roll
 	if run.can_roll_action_dice() or is_rolling:
 		var glow_r := 36.0 + sin(pulse_time * 5.0) * 3.0
-		canvas.draw_circle(die_center, glow_r, Color(SUN_GOLD, 0.24))
+		canvas.draw_circle(die_center, glow_r, Color(gold, 0.24))
 
 	# Die shadow
 	canvas.draw_circle(die_center + Vector2(2, 5), die_size * 0.50 * scale_f, Color(WALNUT_DEEP, 0.22))
@@ -570,15 +596,15 @@ static func draw_dice_tray(canvas: Control, run: RefCounted, is_rolling: bool, a
 	for pt in corners:
 		rot_corners.append(die_center + pt.rotated(tilt))
 
-	var die_fill := Color("fffaf0") if (run.dice_rolled or is_rolling) else Color("f7e4b4")
+	var die_fill := (Color("dceaf8") if (run.dice_rolled or is_rolling) else Color("b9d5ee")) if moon else (Color("fffaf0") if (run.dice_rolled or is_rolling) else Color("f7e4b4"))
 	canvas.draw_colored_polygon(rot_corners, die_fill)
-	canvas.draw_polyline(rot_corners + PackedVector2Array([rot_corners[0]]), WALNUT_BG, 2.6, true)
+	canvas.draw_polyline(rot_corners + PackedVector2Array([rot_corners[0]]), Color("0e1b2d") if moon else WALNUT_BG, 2.4, true)
 
 	# Inner bevel highlight
 	var inner_rot := PackedVector2Array()
 	for pt in corners:
 		inner_rot.append(die_center + (pt * 0.84).rotated(tilt))
-	canvas.draw_polyline(inner_rot + PackedVector2Array([inner_rot[0]]), Color(BRASS_GOLD, 0.65), 1.3, true)
+	canvas.draw_polyline(inner_rot + PackedVector2Array([inner_rot[0]]), Color(brass, 0.65), 1.3, true)
 
 	# Die face pips (1..4) or '?'
 	var shown_face: int = anim_face if is_rolling else (int(run.last_dice_raw) if run.dice_rolled else 0)
@@ -622,8 +648,8 @@ static func draw_dice_tray(canvas: Control, run: RefCounted, is_rolling: bool, a
 		else:
 			sub_txt = "点击亮起节点沿古道前行"
 
-	canvas.draw_string(font, Vector2(text_x, 30.0), title_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, INK_DARK)
-	canvas.draw_string(font, Vector2(text_x, 50.0), sub_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, CRIMSON_WARN if (run.last_dice_penalty > 0 or (not run.dice_rolled and run.fatigue >= ForestRun.FATIGUE_PENALTY_THRESHOLD)) else INK_MUTED)
+	canvas.draw_string(font, Vector2(text_x, 30.0), title_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, title_col)
+	canvas.draw_string(font, Vector2(text_x, 50.0), sub_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, warn_col if (run.last_dice_penalty > 0 or (not run.dice_rolled and run.fatigue >= ForestRun.FATIGUE_PENALTY_THRESHOLD)) else sub_col)
 
 	# Step beads row
 	var bead_y := 74.0
@@ -631,8 +657,8 @@ static func draw_dice_tray(canvas: Control, run: RefCounted, is_rolling: bool, a
 	for i in total_beads:
 		var bx := text_x + 10.0 + float(i) * 24.0
 		var active_bead: bool = bool(run.dice_rolled) and i < int(run.actions_left)
-		canvas.draw_circle(Vector2(bx, bead_y), 8.2, WALNUT_BG if active_bead else Color(WALNUT_BORDER, 0.35))
-		canvas.draw_circle(Vector2(bx, bead_y), 6.2, SUN_GOLD if active_bead else PARCHMENT_SOFT)
+		canvas.draw_circle(Vector2(bx, bead_y), 8.2, (Color("0c1829") if active_bead else Color("335070", 0.72)) if moon else (WALNUT_BG if active_bead else Color(WALNUT_BORDER, 0.35)))
+		canvas.draw_circle(Vector2(bx, bead_y), 6.2, gold if active_bead else (Color("243c59") if moon else PARCHMENT_SOFT))
 		if active_bead:
 			canvas.draw_circle(Vector2(bx - 1.8, bead_y - 1.8), 2.0, CREAM_TEXT)
 
@@ -781,28 +807,39 @@ static func _draw_water_obstacle(canvas: Control, r: Rect2, is_visible: bool) ->
 			pts.append(Vector2(x, y))
 		canvas.draw_polyline(pts, col, 2.2, true)
 
-static func draw_grid_map(canvas: Control, run: RefCounted, rect: Rect2, hovered_cell: Vector2i, route_path: Array, pulse_time: float, font: Font) -> void:
+static func draw_grid_map(canvas: Control, run: RefCounted, rect: Rect2, hovered_cell: Vector2i, route_path: Array, pulse_time: float, font: Font, moon: bool = false) -> void:
+	var gold := Color("a2e6ef") if moon else SUN_GOLD
+	var brass := Color("83b2e3") if moon else BRASS_GOLD
 	var map := run.map as ForestMapGraph
 	if map == null or not map.is_grid:
 		return
 	var layout := compute_grid_layout(rect, map.grid_size)
 	var board_rect: Rect2 = layout.board_rect
 
-	# Soft dark walnut vignette frame around the 9×7 board so grid cells read clearly over sunlit terrain
-	canvas.draw_rect(rect, Color(0.09, 0.08, 0.05, 0.44), true)
-	canvas.draw_rect(board_rect, Color(WALNUT_DEEP, 0.52), true)
-	canvas.draw_rect(board_rect, Color(WALNUT_BORDER, 0.80), false, 1.8)
+	# Let the painted terrain show through the veil, even before scouting.
+	canvas.draw_rect(rect, Color("241b1340"))
+	canvas.draw_rect(board_rect.grow(3), Color("211b15df"), false, 6.0)
+	canvas.draw_rect(board_rect.grow(4), brass, false, 1.6)
+	canvas.draw_rect(board_rect, (Color("15254c91") if moon else Color("192c2191")))
+	canvas.draw_rect(board_rect, (Color("cafbff") if moon else Color("e9c77c")), false, 1.2)
+	for corner in [Vector2(0,0), Vector2(1,0), Vector2(0,1), Vector2(1,1)]:
+		var pt: Vector2 = board_rect.position + board_rect.size * corner
+		var dir: Vector2 = Vector2.ONE - corner * 2
+		canvas.draw_line(pt, pt + Vector2(dir.x * 26, 0), gold, 3)
+		canvas.draw_line(pt, pt + Vector2(0, dir.y * 26), gold, 3)
+		canvas.draw_circle(pt, 5, WALNUT_DEEP)
+		canvas.draw_circle(pt, 3, gold)
 
 	var side: float = layout.cell_size.x
-	var coord_col := Color("cfc1a3")
-	var label_fs := 10 if side < 64.0 else 11
+	var coord_col := CREAM_TEXT
+	var label_fs := 11 if side < 64.0 else 13
 
 	# Column headers A..I
 	for x in map.grid_size.x:
 		var ch := String.chr(65 + x)
 		var cr := grid_cell_rect(layout, Vector2i(x, 0))
 		var sz := font.get_string_size(ch, HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
-		canvas.draw_string(font, Vector2(cr.get_center().x - sz.x * 0.5, board_rect.position.y - 4.0), ch, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, coord_col)
+		canvas.draw_string(font, Vector2(cr.get_center().x - sz.x * 0.5, board_rect.position.y - 7.0), ch, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, coord_col)
 
 	# Row headers 1..7
 	for y in map.grid_size.y:
@@ -827,12 +864,20 @@ static func draw_grid_map(canvas: Control, run: RefCounted, rect: Rect2, hovered
 			var is_hovered: bool = cell == hovered_cell
 
 			if not is_known:
-				# Unexplored dark fog tile
-				canvas.draw_rect(cr, Color(0.11, 0.13, 0.12, 0.88), true)
-				canvas.draw_rect(cr, Color(0.32, 0.34, 0.29, 0.40) if not is_hovered else Color(CREAM_TEXT, 0.55), false, 1.2)
-				var hseed := float((x * 31 + y * 17) % 13)
-				canvas.draw_circle(cr.position + Vector2(cr.size.x * 0.28 + hseed * 0.6, cr.size.y * 0.32), 1.1, Color(0.65, 0.68, 0.60, 0.18))
-				canvas.draw_circle(cr.position + Vector2(cr.size.x * 0.70 - hseed * 0.5, cr.size.y * 0.68), 1.0, Color(0.65, 0.68, 0.60, 0.15))
+				var shade := (0.34 if moon else 0.28) + 0.09 * sin(x * 0.9 + y * 1.3)
+				canvas.draw_rect(cr.grow(1.6), Color((Color("10234e") if moon else Color("12382e")), shade))
+				canvas.draw_rect(cr, Color(CREAM_TEXT, 0.58 if is_hovered else 0.09), false, 1.0)
+				var c := cr.get_center()
+				if moon:
+					# Low-noise fog markers keep attention locked on hunters, hideout, and exit
+					var star := 1.6 + float((x * 61 + 17 * y) % 3) * 0.65
+					canvas.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -star * 1.5), c + Vector2(star, 0), c + Vector2(0, star * 1.5), c - Vector2(star, 0)]), Color(gold, 0.18))
+					if (x + 2 * y) % 5 == 0:
+						canvas.draw_arc(c, side * 0.16, 0, TAU, 24, Color(gold, 0.08), 1.0, true)
+					continue
+				var motif := Color(Color("f4e6af"), 0.12)
+				canvas.draw_line(c - Vector2(2.5, 0), c + Vector2(2.5, 0), motif)
+				canvas.draw_line(c - Vector2(0, 2.5), c + Vector2(0, 2.5), motif)
 				continue
 
 			if is_obs:
@@ -849,7 +894,7 @@ static func draw_grid_map(canvas: Control, run: RefCounted, rect: Rect2, hovered
 
 			# Walkable known cell
 			var fill := Color(0.36, 0.33, 0.22, 0.36) if is_visible else Color(0.17, 0.16, 0.13, 0.72)
-			var border_col := Color(BRASS_GOLD, 0.58) if is_visible else Color(WALNUT_BORDER, 0.38)
+			var border_col := Color(brass, 0.58) if is_visible else Color(WALNUT_BORDER, 0.38)
 			var border_w := 1.2
 
 			if node != null and node.kind != ForestMapGraph.NodeKind.PASSAGE:
@@ -860,12 +905,12 @@ static func draw_grid_map(canvas: Control, run: RefCounted, rect: Rect2, hovered
 
 			if is_reachable:
 				var glow := 0.20 + 0.08 * sin(pulse_time * 4.6)
-				fill = fill.lerp(Color(SUN_GOLD.r, SUN_GOLD.g, SUN_GOLD.b, 0.45), glow + 0.18)
-				border_col = SUN_GOLD
+				fill = fill.lerp(Color(gold.r, gold.g, gold.b, 0.45), glow + 0.18)
+				border_col = gold
 				border_w = 2.2
 			if is_current:
-				fill = Color(SUN_GOLD.r, SUN_GOLD.g, SUN_GOLD.b, 0.34)
-				border_col = SUN_GOLD
+				fill = Color(gold.r, gold.g, gold.b, 0.34)
+				border_col = gold
 				border_w = 2.8
 			elif is_hovered:
 				border_col = CREAM_TEXT
@@ -876,15 +921,25 @@ static func draw_grid_map(canvas: Control, run: RefCounted, rect: Rect2, hovered
 
 			# Reachable subtle golden corner dot (matching preview)
 			if is_reachable:
-				canvas.draw_circle(cr.position + Vector2(cr.size.x - 7.0, cr.size.y - 7.0), 2.8, SUN_GOLD)
+				canvas.draw_circle(cr.position + Vector2(cr.size.x - 7.0, cr.size.y - 7.0), 2.8, gold)
 
 			var center := cr.get_center()
+			if node != null and node.kind == ForestMapGraph.NodeKind.EXIT and node.name == "撤离点" and not is_current:
+				canvas.draw_rect(cr, (Color("153258dd") if moon else Color("124639dd")))
+				canvas.draw_rect(cr, (Color("5c9db8") if moon else Color("95f5bf")), false, 2.2)
+				canvas.draw_rect(cr.grow(-5), Color("91d3a580"), false, 1.0)
+				var beacon := center - Vector2(0, side * 0.09)
+				canvas.draw_circle(beacon, side * 0.27, Color("87ffb621"))
+				canvas.draw_arc(beacon, side * 0.23, 0, TAU, 32, (Color("a9dfea") if moon else Color("a7efb7")), 1.5, true)
+				draw_node_emblem(canvas, node.kind, beacon, side * 0.17, CREAM_TEXT, false)
+				canvas.draw_string(font, Vector2(cr.position.x, cr.end.y - 9), "撤离", HORIZONTAL_ALIGNMENT_CENTER, side, label_fs, CREAM_TEXT)
+				continue
 			if is_current:
 				var icon_r := side * 0.24
 				var icon_c := center + Vector2(0, -side * 0.08)
-				canvas.draw_circle(icon_c, icon_r + 3.0, Color(SUN_GOLD, 0.26))
+				canvas.draw_circle(icon_c, icon_r + 3.0, Color(gold, 0.26))
 				canvas.draw_circle(icon_c, icon_r, WALNUT_DEEP)
-				canvas.draw_arc(icon_c, icon_r, 0, TAU, 24, SUN_GOLD, 2.0, true)
+				canvas.draw_arc(icon_c, icon_r, 0, TAU, 24, gold, 2.0, true)
 				# Bold directional arrow chevron inside party token
 				var tri := PackedVector2Array([
 					icon_c + Vector2(0, -icon_r * 0.62),
@@ -895,6 +950,7 @@ static func draw_grid_map(canvas: Control, run: RefCounted, rect: Rect2, hovered
 				canvas.draw_colored_polygon(tri, CREAM_TEXT)
 				var ptxt := "小队"
 				var psz := font.get_string_size(ptxt, HORIZONTAL_ALIGNMENT_LEFT, -1, label_fs)
+				canvas.draw_rect(Rect2(center.x - psz.x * 0.5 - 5, cr.end.y - label_fs - 7, psz.x + 10, label_fs + 4), Color("241b13cf"))
 				canvas.draw_string(font, Vector2(center.x - psz.x * 0.5, cr.end.y - 6.0), ptxt, HORIZONTAL_ALIGNMENT_LEFT, -1, label_fs, CREAM_TEXT)
 			elif node != null and node.kind != ForestMapGraph.NodeKind.PASSAGE:
 				var icon_r := side * 0.22
@@ -905,12 +961,13 @@ static func draw_grid_map(canvas: Control, run: RefCounted, rect: Rect2, hovered
 				canvas.draw_arc(icon_c, icon_r, 0, TAU, 22, disc_border, 1.6, true)
 				var emblem_col := CREAM_TEXT if is_visible else Color("bdb39d")
 				if node.kind == ForestMapGraph.NodeKind.DESTINY_GATE:
-					emblem_col = SUN_GOLD if is_visible else Color("b5954b")
+					emblem_col = gold if is_visible else Color("b5954b")
 				draw_node_emblem(canvas, node.kind, icon_c, icon_r * 0.68, emblem_col, false)
 				var short_lbl := _grid_short_label(node)
 				if not short_lbl.is_empty():
 					var lsz := font.get_string_size(short_lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, label_fs)
 					var lcol := CREAM_TEXT if is_visible else Color("bfb6a2")
+					canvas.draw_rect(Rect2(center.x - lsz.x * 0.5 - 4, cr.end.y - label_fs - 7, lsz.x + 8, label_fs + 4), Color("241b13cc"))
 					canvas.draw_string(font, Vector2(center.x - lsz.x * 0.5, cr.end.y - 6.0), short_lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, label_fs, lcol)
 
 			# Cleared green stamp badge on resolved landmark cells
@@ -935,7 +992,7 @@ static func draw_grid_map(canvas: Control, run: RefCounted, rect: Rect2, hovered
 			var dest_id := String(route_path[route_path.size() - 1])
 			var dest_node := map.get_node(dest_id)
 			var is_combat_dest := dest_node != null and dest_node.kind in [ForestMapGraph.NodeKind.BATTLE, ForestMapGraph.NodeKind.ELITE, ForestMapGraph.NodeKind.CENTER, ForestMapGraph.NodeKind.EXIT]
-			var route_col := Color("f08e67") if is_combat_dest else SUN_GOLD
+			var route_col := Color("f08e67") if is_combat_dest else gold
 			canvas.draw_polyline(pts, Color(WALNUT_DEEP, 0.85), 5.8, true)
 			_draw_dashed_polyline(canvas, pts, route_col, 3.0, 8.0, 6.0)
 			for i in range(1, pts.size()):
@@ -972,10 +1029,11 @@ static func draw_grid_map(canvas: Control, run: RefCounted, rect: Rect2, hovered
 	# Compact legend strip at bottom of grid board
 	var leg_y := board_rect.end.y + 18.0
 	var leg_x := board_rect.position.x + 6.0
+	canvas.draw_rect(Rect2(leg_x - 6, leg_y - 14, 340, 20), Color("241b13df"))
 	var legend_items := [
-		{"col": Color(SUN_GOLD, 0.72), "border": SUN_GOLD, "txt": "可走 (相邻1步)"},
+		{"col": Color(gold, 0.72), "border": gold, "txt": "可走 (相邻1步)"},
 		{"col": Color(0.24, 0.23, 0.18, 0.85), "border": WALNUT_BORDER, "txt": "已知地形"},
-		{"col": Color(0.11, 0.13, 0.12, 0.92), "border": Color("4a4f44"), "txt": "迷雾未探"},
+		{"col": Color("365c49"), "border": Color("4a4f44"), "txt": "迷雾未探"},
 		{"col": Color(0.14, 0.26, 0.15, 0.90), "border": Color("4d7548"), "txt": "障碍不可通"}
 	]
 	for item in legend_items:

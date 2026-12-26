@@ -55,9 +55,15 @@ var last_second := -1
 var ally_status: Label
 var enemy_status: Label
 var clash_rate_label: Label
+var rate_panel: PanelContainer
 var momentum_panel: PanelContainer
 var momentum_label: Label
 var guide: Label
+var selectors_bar: HBoxContainer
+var manual_toggle_button: Button
+var _manual_expanded := false
+var legend_panel: PanelContainer
+var legend_label: Label
 var item_button: Button
 var item_popup: PanelContainer
 var item_close_button: Button
@@ -72,78 +78,186 @@ var pile_rows: VBoxContainer
 var pile_close_button: Button
 var pile_mode := ""
 
+const HuntRun = preload("res://scripts/hunt_run.gd")
+var backdrop: ColorRect
+
+func _apply_lighting() -> void:
+	var light := MapVisuals.Light.DAY
+	if encounter == 5:
+		light = MapVisuals.Light.EMBER
+	elif exploration_run is HuntRun:
+		light = MapVisuals.Light.MOON
+	var colors: Dictionary = MapVisuals.LIGHTS[light]
+	backdrop.color = colors.base
+	var box := theme.get_stylebox("normal", "Button") as StyleBoxFlat
+	box.bg_color = colors.button
+	box.border_color = colors.rim
+	var panel_bg := Color(colors.panel).lightened(0.06)
+	if is_instance_valid(rate_panel):
+		var rp := rate_panel.get_theme_stylebox("panel") as StyleBoxFlat
+		rp.bg_color = panel_bg
+		rp.border_color = colors.rim
+	if is_instance_valid(momentum_panel):
+		var mp := momentum_panel.get_theme_stylebox("panel") as StyleBoxFlat
+		mp.bg_color = panel_bg
+		mp.border_color = colors.sun
+	if is_instance_valid(legend_panel):
+		var lp := legend_panel.get_theme_stylebox("panel") as StyleBoxFlat
+		lp.bg_color = Color(colors.panel).lightened(0.03)
+		lp.border_color = Color(colors.rim, 0.45)
+	if is_instance_valid(legend_label):
+		legend_label.add_theme_color_override("font_color", Color("9cb6ce") if light == MapVisuals.Light.MOON else Color("bfb095"))
+	_style_selector_bar(colors)
+	_style_support_button(false)
+	_style_ready_button(light)
+	if is_instance_valid(guide):
+		guide.add_theme_color_override("font_color", Color("a8c6e0") if light == MapVisuals.Light.MOON else Color("d8bc82"))
+	stage.light_mode = light
+	stage.queue_redraw()
+	hand_view.set_lighting(light)
+
+func _style_selector_bar(colors: Dictionary) -> void:
+	var sub_bg := Color(colors.panel).lightened(0.05)
+	var sub_rim := Color(colors.rim, 0.55)
+	var sub_box := StyleBoxFlat.new()
+	sub_box.bg_color = sub_bg
+	sub_box.border_color = sub_rim
+	sub_box.set_border_width_all(1)
+	sub_box.set_corner_radius_all(4)
+	sub_box.content_margin_left = 8
+	sub_box.content_margin_right = 8
+	sub_box.content_margin_top = 4
+	sub_box.content_margin_bottom = 4
+	var sub_hover := sub_box.duplicate() as StyleBoxFlat
+	sub_hover.bg_color = sub_bg.lightened(0.08)
+	sub_hover.border_color = colors.rim
+	for ctrl in [hero_picker, enemy_picker, assign_button, cancel_button]:
+		if not is_instance_valid(ctrl):
+			continue
+		ctrl.add_theme_stylebox_override("normal", sub_box)
+		ctrl.add_theme_stylebox_override("hover", sub_hover)
+		ctrl.add_theme_stylebox_override("pressed", sub_hover)
+		ctrl.add_theme_font_size_override("font_size", 13)
+		ctrl.add_theme_color_override("font_color", Color("cdd6df") if colors.title == "月下星猎" else Color("dfd2b5"))
+
+func _style_support_button(active_slot: bool) -> void:
+	if not is_instance_valid(support_slot_button):
+		return
+	var colors: Dictionary = MapVisuals.LIGHTS[stage.light_mode if is_instance_valid(stage) else MapVisuals.Light.DAY]
+	var s_style := StyleBoxFlat.new()
+	s_style.bg_color = Color(colors.panel).lightened(0.14 if active_slot else 0.08)
+	s_style.border_color = colors.sun if active_slot else Color(colors.rim, 0.78)
+	s_style.set_border_width_all(2 if active_slot else 1)
+	s_style.set_corner_radius_all(6)
+	s_style.content_margin_left = 10
+	s_style.content_margin_right = 10
+	s_style.content_margin_top = 6
+	s_style.content_margin_bottom = 6
+	var s_hover := s_style.duplicate() as StyleBoxFlat
+	s_hover.bg_color = s_style.bg_color.lightened(0.08)
+	s_hover.border_color = colors.sun
+	support_slot_button.add_theme_stylebox_override("normal", s_style)
+	support_slot_button.add_theme_stylebox_override("hover", s_hover)
+	support_slot_button.add_theme_stylebox_override("pressed", s_hover)
+	var ink := Color("fff5dc") if active_slot else (Color("c8ddee") if stage.light_mode == MapVisuals.Light.MOON else Color("e7d7b8"))
+	support_slot_button.add_theme_color_override("font_color", ink)
+	support_slot_button.add_theme_color_override("font_hover_color", Color("fffaf0"))
+	support_slot_button.add_theme_color_override("font_focus_color", ink)
+
+func _style_ready_button(light: int) -> void:
+	if not is_instance_valid(ready_button):
+		return
+	var fill := Color("e2b857")
+	var hover := Color("f4cc70")
+	var pressed := Color("c99b3a")
+	var rim := Color("fff0b8")
+	var ink := Color("24170c")
+	if light == MapVisuals.Light.MOON:
+		fill = Color("7ad7e8")
+		hover = Color("a2ecfa")
+		pressed = Color("55b4c7")
+		rim = Color("e2faff")
+		ink = Color("0c1c2b")
+	elif light == MapVisuals.Light.EMBER:
+		fill = Color("f0a94e")
+		hover = Color("ffc270")
+		pressed = Color("cf852f")
+		rim = Color("ffe6b8")
+		ink = Color("261108")
+	var r_norm := StyleBoxFlat.new()
+	r_norm.bg_color = fill
+	r_norm.border_color = rim
+	r_norm.set_border_width_all(2)
+	r_norm.border_width_bottom = 3
+	r_norm.set_corner_radius_all(6)
+	r_norm.content_margin_left = 14
+	r_norm.content_margin_right = 14
+	r_norm.content_margin_top = 8
+	r_norm.content_margin_bottom = 8
+	var r_hov := r_norm.duplicate() as StyleBoxFlat
+	r_hov.bg_color = hover
+	var r_prs := r_norm.duplicate() as StyleBoxFlat
+	r_prs.bg_color = pressed
+	ready_button.add_theme_stylebox_override("normal", r_norm)
+	ready_button.add_theme_stylebox_override("hover", r_hov)
+	ready_button.add_theme_stylebox_override("pressed", r_prs)
+	ready_button.add_theme_color_override("font_color", ink)
+	ready_button.add_theme_color_override("font_hover_color", ink)
+	ready_button.add_theme_color_override("font_pressed_color", ink)
+	ready_button.add_theme_color_override("font_focus_color", ink)
+
 func _ready() -> void:
 	var font := SystemFont.new()
 	font.font_names = PackedStringArray(["Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC"])
 	var skin := Theme.new()
 	skin.default_font = font
-	skin.default_font_size = 16
+	skin.default_font_size = 13
 	var box := StyleBoxFlat.new()
-	box.bg_color = Color("28342b")
-	box.border_color = Color("7b8a6b")
+	box.bg_color = Color("3e3022")
+	box.border_color = Color("9d7948")
 	box.set_border_width_all(1)
 	box.set_corner_radius_all(5)
-	box.set_content_margin_all(9)
+	box.content_margin_left = 8
+	box.content_margin_right = 8
+	box.content_margin_top = 5
+	box.content_margin_bottom = 5
 	skin.set_stylebox("normal", "Button", box)
 	theme = skin
-	var bg := ColorRect.new()
-	bg.color = Color("161f19")
-	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(bg)
+	backdrop = ColorRect.new()
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(backdrop)
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	for side in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 18)
+	margin.add_theme_constant_override("margin_left", 12)
+	margin.add_theme_constant_override("margin_right", 12)
+	margin.add_theme_constant_override("margin_top", 8)
+	margin.add_theme_constant_override("margin_bottom", 8)
 	add_child(margin)
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 10)
+	column.add_theme_constant_override("separation", 6)
 	margin.add_child(column)
+
+	# ── Unified Compact Top HUD Bar (~38px tall) ──
 	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 8)
 	column.add_child(top)
-	header = label("余烬交锋 / 行动规划", 23)
-	header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header = label("余烬交锋 / 行动规划", 17)
+	header.add_theme_color_override("font_color", Color("f5d27a"))
 	top.add_child(header)
-	clock_label = label("180 秒", 24)
-	top.add_child(clock_label)
-	encounter_button = button("", _switch_encounter)
-	top.add_child(encounter_button)
-	team_button = button("测试阵容", _switch_team)
-	top.add_child(team_button)
-	zixi_button = button("ZiXi", _switch_zixi)
-	top.add_child(zixi_button)
-	zixingyc_button = button("ZiXingYC", _switch_zixingyc)
-	top.add_child(zixingyc_button)
-	pufufu_button = button("pufufu", _switch_pufufu)
-	top.add_child(pufufu_button)
-	if not lineup.is_empty():
-		for control in [encounter_button, team_button, zixi_button, zixingyc_button, pufufu_button]:
-			control.hide()
-		setup_button = button("阵容与卡组", func() -> void: setup_requested.emit())
-		top.add_child(setup_button)
-	restart_button = button("重新开始", new_battle)
-	top.add_child(restart_button)
-	var fast := button("演出 ×1", func() -> void: speed = 1.0 if speed >= 4.0 else speed * 2.0)
-	fast.pressed.connect(func() -> void: fast.text = "演出 ×%d" % int(speed))
-	top.add_child(fast)
-	_build_pile_popup(top)
-	_build_item_popup(top)
-	var statuses := HBoxContainer.new()
-	statuses.add_theme_constant_override("separation", 12)
-	column.add_child(statuses)
-	ally_status = _status_panel(statuses, Color("80d6df"))
-	var rate_panel := PanelContainer.new()
+	ally_status = _status_panel(top, Color("80d6df"))
+	rate_panel = PanelContainer.new()
 	var rate_style := StyleBoxFlat.new()
 	rate_style.bg_color = Color("2b2116")
 	rate_style.border_color = Color("d6a447")
 	rate_style.set_border_width_all(1)
 	rate_style.set_corner_radius_all(5)
-	rate_style.content_margin_left = 12
-	rate_style.content_margin_right = 12
-	rate_style.content_margin_top = 8
-	rate_style.content_margin_bottom = 8
+	rate_style.content_margin_left = 9
+	rate_style.content_margin_right = 9
+	rate_style.content_margin_top = 4
+	rate_style.content_margin_bottom = 4
 	rate_panel.add_theme_stylebox_override("panel", rate_style)
-	statuses.add_child(rate_panel)
-	clash_rate_label = label("我方拼点正面率 65%", 18)
+	top.add_child(rate_panel)
+	clash_rate_label = label("我方拼点正面率 65%", 13)
 	clash_rate_label.add_theme_color_override("font_color", Color("f5c963"))
 	clash_rate_label.tooltip_text = "全队所有参与真实拼点的技能自然硬币正面率（敌方固定 50%）"
 	rate_panel.add_child(clash_rate_label)
@@ -153,42 +267,94 @@ func _ready() -> void:
 	m_style.border_color = Color("d6a447")
 	m_style.set_border_width_all(1)
 	m_style.set_corner_radius_all(5)
-	m_style.content_margin_left = 12
-	m_style.content_margin_right = 12
-	m_style.content_margin_top = 8
-	m_style.content_margin_bottom = 8
+	m_style.content_margin_left = 9
+	m_style.content_margin_right = 9
+	m_style.content_margin_top = 4
+	m_style.content_margin_bottom = 4
 	momentum_panel.add_theme_stylebox_override("panel", m_style)
-	statuses.add_child(momentum_panel)
-	momentum_label = label("势能 ×0", 18)
+	top.add_child(momentum_panel)
+	momentum_label = label("势能 ×0", 13)
 	momentum_label.add_theme_color_override("font_color", Color("f5c963"))
 	momentum_panel.add_child(momentum_label)
-	enemy_status = _status_panel(statuses, Color("ee9b8b"))
+	enemy_status = _status_panel(top, Color("ee9b8b"))
+	var top_spacer := Control.new()
+	top_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(top_spacer)
+	clock_label = label("180 秒", 15)
+	clock_label.add_theme_color_override("font_color", Color("e6d8be"))
+	top.add_child(clock_label)
+	_build_pile_popup(top)
+	_build_item_popup(top)
+	var fast := button("演出 ×1", func() -> void: speed = 1.0 if speed >= 4.0 else speed * 2.0)
+	fast.pressed.connect(func() -> void: fast.text = "演出 ×%d" % int(speed))
+	top.add_child(fast)
+	manual_toggle_button = button("手动槽 ▾", _toggle_manual_selectors)
+	manual_toggle_button.tooltip_text = "展开/收起下拉式行动槽选择器"
+	top.add_child(manual_toggle_button)
+	if not lineup.is_empty():
+		setup_button = button("阵容与卡组", func() -> void: setup_requested.emit())
+		top.add_child(setup_button)
+	restart_button = button("重新开始", new_battle)
+	top.add_child(restart_button)
+
+	# Debug team/encounter bar (only visible in standalone sandbox when lineup is empty)
+	var debug_bar := HBoxContainer.new()
+	debug_bar.add_theme_constant_override("separation", 6)
+	encounter_button = button("", _switch_encounter)
+	debug_bar.add_child(encounter_button)
+	team_button = button("测试阵容", _switch_team)
+	debug_bar.add_child(team_button)
+	zixi_button = button("ZiXi", _switch_zixi)
+	debug_bar.add_child(zixi_button)
+	zixingyc_button = button("ZiXingYC", _switch_zixingyc)
+	debug_bar.add_child(zixingyc_button)
+	pufufu_button = button("pufufu", _switch_pufufu)
+	debug_bar.add_child(pufufu_button)
+	if not lineup.is_empty():
+		debug_bar.hide()
+		for control in [encounter_button, team_button, zixi_button, zixingyc_button, pufufu_button]:
+			control.hide()
+	column.add_child(debug_bar)
+
+	# ── Hero Battlefield Stage (Dominates ~58% of viewport height) ──
 	stage = Stage.new()
-	stage.custom_minimum_size.y = 280
+	stage.custom_minimum_size.y = 330
 	stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	stage.slot_selected.connect(_slot_selected)
 	stage.aim_committed.connect(_aim)
-	stage.aim_cancelled.connect(func() -> void: log_label.text = "未安排：请将行动格拖到敌方上方的攻／大／防小格，或直接点击高亮敌方槽。")
+	stage.aim_cancelled.connect(func() -> void: log_label.text = "未安排：请将卡牌/行动格拖到敌方高亮槽，或直接点击高亮敌方槽。")
 	stage.quick_assign_requested.connect(_quick_assign)
 	stage.slot_cancel_requested.connect(_quick_cancel)
 	stage.unit_selected.connect(_on_unit_selected)
 	stage.shared_support_clicked.connect(_assign_shared_support)
 	stage.shared_support_dropped.connect(_on_shared_support_dropped)
+	stage.card_dropped_on_slot.connect(_on_card_dropped_on_slot)
+	stage.card_dropped_on_enemy.connect(_on_card_dropped_on_enemy)
 	column.add_child(stage)
-	var selectors := HBoxContainer.new()
-	column.add_child(selectors)
+
+	# ── Slim Contextual Guide Ribbon ──
+	guide = label("", 13)
+	guide.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	guide.add_theme_color_override("font_color", Color("d8bc82"))
+	column.add_child(guide)
+
+	# ── Collapsible Manual Dropdown Fallback Drawer (hidden by default unless toggled or ally targeting active) ──
+	selectors_bar = HBoxContainer.new()
+	selectors_bar.add_theme_constant_override("separation", 6)
+	selectors_bar.visible = false
+	column.add_child(selectors_bar)
 	hero_picker = OptionButton.new()
 	hero_picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hero_picker.item_selected.connect(func(index: int) -> void: _slot_selected(true, index))
-	selectors.add_child(hero_picker)
+	selectors_bar.add_child(hero_picker)
 	enemy_picker = OptionButton.new()
 	enemy_picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	enemy_picker.item_selected.connect(func(index: int) -> void: _slot_selected(false, index))
-	selectors.add_child(enemy_picker)
+	selectors_bar.add_child(enemy_picker)
 	ally_target_picker = OptionButton.new()
 	ally_target_picker.hide()
 	ally_target_picker.item_selected.connect(_choose_ally_target)
-	selectors.add_child(ally_target_picker)
+	selectors_bar.add_child(ally_target_picker)
 	ally_target_dialog = ConfirmationDialog.new()
 	ally_target_dialog.theme = theme
 	ally_target_dialog.title = "确认攻击队友"
@@ -196,49 +362,17 @@ func _ready() -> void:
 	ally_target_dialog.confirmed.connect(_confirm_ally_target)
 	add_child(ally_target_dialog)
 	assign_button = button("安排 →", _assign)
-	selectors.add_child(assign_button)
+	selectors_bar.add_child(assign_button)
 	cancel_button = button("撤销此格", _cancel)
-	selectors.add_child(cancel_button)
-	guide = label("", 15)
-	guide.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	guide.add_theme_color_override("font_color", Color("e6c888"))
-	column.add_child(guide)
-	var action_center := CenterContainer.new()
-	column.add_child(action_center)
-	var actions := HBoxContainer.new()
-	actions.add_theme_constant_override("separation", 16)
-	action_center.add_child(actions)
-	support_slot_button = button("共有辅助槽 · 空", _assign_shared_support)
-	support_slot_button.custom_minimum_size = Vector2(250, 46)
-	var parch_style := StyleBoxFlat.new()
-	parch_style.bg_color = Color("f6edd8")
-	parch_style.border_color = Color("d6a447")
-	parch_style.set_border_width_all(2)
-	parch_style.set_corner_radius_all(6)
-	parch_style.set_content_margin_all(8)
-	support_slot_button.add_theme_stylebox_override("normal", parch_style)
-	var parch_hover := parch_style.duplicate()
-	parch_hover.bg_color = Color("fffaf0")
-	parch_hover.border_color = Color("f5c963")
-	support_slot_button.add_theme_stylebox_override("hover", parch_hover)
-	support_slot_button.add_theme_color_override("font_color", Color("2c2116"))
-	support_slot_button.add_theme_color_override("font_hover_color", Color("140f09"))
-	support_slot_button.add_theme_color_override("font_focus_color", Color("2c2116"))
-	actions.add_child(support_slot_button)
-	auto_button = button("自动安排", _auto_plan)
-	auto_button.custom_minimum_size = Vector2(180, 46)
-	actions.add_child(auto_button)
-	ready_button = button("准备交锋  ·  Enter", _resolve)
-	ready_button.custom_minimum_size = Vector2(260, 46)
-	var ready_style := StyleBoxFlat.new()
-	ready_style.bg_color = Color("d9bb82")
-	ready_style.set_content_margin_all(10)
-	ready_style.set_corner_radius_all(4)
-	ready_button.add_theme_stylebox_override("normal", ready_style)
-	ready_button.add_theme_color_override("font_color", Color("15232b"))
-	ready_button.add_theme_color_override("font_focus_color", Color("15232b"))
-	actions.add_child(ready_button)
+	selectors_bar.add_child(cancel_button)
+
+	# ── Bottom Card-Game Deck Row: Hand Table (Left) + Action Dock (Right) ──
+	var deck_dock := HBoxContainer.new()
+	deck_dock.add_theme_constant_override("separation", 10)
+	column.add_child(deck_dock)
+
 	hand_view = RoleHand.new()
+	hand_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hand_view.hero_selected.connect(func(unit: int) -> void: _slot_selected(true, unit * 3))
 	hand_view.group_changed.connect(func() -> void:
 		selected_card = -1
@@ -248,12 +382,52 @@ func _ready() -> void:
 		enhance_selected = enabled
 		_refresh(battle.snapshot()))
 	hand_view.card_selected.connect(_select_card)
-	column.add_child(hand_view)
+	deck_dock.add_child(hand_view)
 	hint = hand_view.detail
+
+	var action_dock := VBoxContainer.new()
+	action_dock.custom_minimum_size.x = 224
+	action_dock.add_theme_constant_override("separation", 7)
+	deck_dock.add_child(action_dock)
+
+	ready_button = button("准备交锋  ·  Enter", _resolve)
+	ready_button.custom_minimum_size = Vector2(224, 58)
+	ready_button.add_theme_font_size_override("font_size", 17)
+	_style_ready_button(MapVisuals.Light.DAY)
+	action_dock.add_child(ready_button)
+
+	support_slot_button = button("共有辅助槽 · 空", _assign_shared_support)
+	support_slot_button.custom_minimum_size = Vector2(224, 38)
+	_style_support_button(false)
+	action_dock.add_child(support_slot_button)
+
+	auto_button = button("自动安排", _auto_plan)
+	auto_button.custom_minimum_size = Vector2(224, 34)
+	action_dock.add_child(auto_button)
+
+	legend_panel = PanelContainer.new()
+	legend_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var leg_style := StyleBoxFlat.new()
+	leg_style.bg_color = Color("241b13")
+	leg_style.border_color = Color("8c6b3b", 0.45)
+	leg_style.set_border_width_all(1)
+	leg_style.set_corner_radius_all(6)
+	leg_style.content_margin_left = 10
+	leg_style.content_margin_right = 10
+	leg_style.content_margin_top = 6
+	leg_style.content_margin_bottom = 6
+	legend_panel.add_theme_stylebox_override("panel", leg_style)
+	action_dock.add_child(legend_panel)
+	legend_label = label("1–9 选牌 · 拖牌至目标槽\n右键槽位撤销 · 空格安排\nEnter 立即交锋", 11)
+	legend_label.add_theme_color_override("font_color", Color("bfb095"))
+	legend_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	legend_panel.add_child(legend_label)
+
 	var bottom := HBoxContainer.new()
 	column.add_child(bottom)
-	log_label = label("", 14)
+	log_label = label("", 12)
 	log_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	log_label.add_theme_color_override("font_color", Color("d8ccb6"))
 	log_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bottom.add_child(log_label)
 	sound = Sound.new()
@@ -263,6 +437,12 @@ func _ready() -> void:
 	if "--planning-smoke" in OS.get_cmdline_user_args():
 		_smoke.call_deferred()
 
+func _toggle_manual_selectors() -> void:
+	_manual_expanded = not _manual_expanded
+	selectors_bar.visible = _manual_expanded or ally_target_picker.visible
+	if is_instance_valid(manual_toggle_button):
+		manual_toggle_button.text = "手动槽 ▴" if selectors_bar.visible else "手动槽 ▾"
+
 func label(value: String, font_size: int) -> Label:
 	var result := Label.new()
 	result.text = value
@@ -271,15 +451,18 @@ func label(value: String, font_size: int) -> Label:
 
 func _status_panel(parent: HBoxContainer, accent: Color) -> Label:
 	var panel := PanelContainer.new()
-	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var style := StyleBoxFlat.new()
-	style.bg_color = accent.darkened(0.85)
+	style.bg_color = accent.darkened(0.84)
 	style.border_color = accent
-	style.border_width_left = 4
-	style.set_content_margin_all(10)
+	style.border_width_left = 3
+	style.set_corner_radius_all(4)
+	style.content_margin_left = 8
+	style.content_margin_right = 8
+	style.content_margin_top = 4
+	style.content_margin_bottom = 4
 	panel.add_theme_stylebox_override("panel", style)
 	parent.add_child(panel)
-	var text_label := label("", 20)
+	var text_label := label("", 13)
 	text_label.add_theme_color_override("font_color", accent)
 	panel.add_child(text_label)
 	return text_label
@@ -333,12 +516,12 @@ func _switch_pufufu() -> void:
 	new_battle()
 
 func _build_pile_popup(top: HBoxContainer) -> void:
-	draw_pile_button = button("📚 抽牌 0", _open_pile.bind("draw"))
+	draw_pile_button = button("◈ 抽牌 0", _open_pile.bind("draw"))
 	draw_pile_button.tooltip_text = "查看当前抽牌堆中的卡牌（乱序展示，不透露下一张抽牌顺序）"
 	draw_pile_button.visible = false
 	top.add_child(draw_pile_button)
 
-	discard_pile_button = button("♻ 弃牌 0", _open_pile.bind("discard"))
+	discard_pile_button = button("↺ 弃牌 0", _open_pile.bind("discard"))
 	discard_pile_button.tooltip_text = "查看当前弃牌堆中的卡牌（抽牌堆抽空后将自动洗回）"
 	discard_pile_button.visible = false
 	top.add_child(discard_pile_button)
@@ -391,7 +574,7 @@ func _open_pile(mode: String) -> void:
 		pile_rows.remove_child(child)
 		child.queue_free()
 	var source_pile: Array = battle.draw_pile if mode == "draw" else battle.discard_pile
-	pile_title.text = "📚 抽牌堆（%d 张 · 按卡名排序）" % source_pile.size() if mode == "draw" else "♻ 弃牌堆（%d 张）" % source_pile.size()
+	pile_title.text = "◈ 抽牌堆（%d 张 · 按卡名排序）" % source_pile.size() if mode == "draw" else "↺ 弃牌堆（%d 张）" % source_pile.size()
 	if source_pile.is_empty():
 		pile_rows.add_child(label("当前为空。", 14))
 	else:
@@ -535,6 +718,7 @@ func _use_battle_item(key: String) -> void:
 func new_battle() -> void:
 	if busy:
 		return
+	_apply_lighting()
 	item_popup.hide()
 	if is_instance_valid(pile_popup):
 		pile_popup.hide()
@@ -556,7 +740,7 @@ func new_battle() -> void:
 		battle.start(73129, encounter, touhou_team, zixi_team, lineup, deck, zixingyc_team, [], [], stage3_combat_cfg, pufufu_team)
 	else:
 		stage3_combat_cfg.merge(exploration_run.get_enemy_modifier_config())
-		battle.start(randi(), encounter, false, false, lineup, deck, false, exploration_run.relics, exploration_run.items, stage3_combat_cfg)
+		battle.start(exploration_run.battle_rng.randi(), encounter, false, false, lineup, deck, false, exploration_run.relics, exploration_run.items, stage3_combat_cfg)
 		var synergy_bonus_cost := maxi(0, battle.cost - Rules.START_COST)
 		battle.cost = exploration_run.carried_cost + synergy_bonus_cost
 		for i in battle.heroes.size():
@@ -629,14 +813,14 @@ func _target_guidance(target: int) -> Dictionary:
 					"kind": "flank",
 					"tag": "夹击",
 					"text": "%s已接下拼点 · 可单方面夹击%s" % [holder_name, bonus_txt],
-					"detail": "⚡ 单方面夹击%s · %s已接下拼点，本击无阻" % [bonus_txt, holder_name]
+					"detail": "✦ 单方面夹击%s · %s已接下拼点，本击无阻" % [bonus_txt, holder_name]
 				}
 			return {
 				"valid": true,
 				"kind": "intercept" if enemy.target != hero.unit else "engage",
 				"tag": "接管",
 				"text": "速度更高 · 接管%s的拼点（对方转夹击）" % holder_name,
-				"detail": "⚡ 接管拼点 · 我方速 %d > %s速 %d，原队友转单方面夹击" % [hero.speed, holder_name, holder.speed]
+				"detail": "✦ 接管拼点 · 我方速 %d > %s速 %d，原队友转单方面夹击" % [hero.speed, holder_name, holder.speed]
 			}
 		if enemy.target == hero.unit:
 			return {
@@ -644,7 +828,7 @@ func _target_guidance(target: int) -> Dictionary:
 				"kind": "engage",
 				"tag": "迎击",
 				"text": "可迎击自身攻击",
-				"detail": "⚔ 迎击拼点 · 我方速 %d vs 敌方速 %d" % [hero.speed, enemy.speed]
+				"detail": "◆ 迎击拼点 · 我方速 %d vs 敌方速 %d" % [hero.speed, enemy.speed]
 			}
 		var ally_name: String = battle.heroes[enemy.target].name if enemy.target >= 0 and enemy.target < battle.heroes.size() else "队友"
 		return {
@@ -652,14 +836,14 @@ func _target_guidance(target: int) -> Dictionary:
 			"kind": "intercept",
 			"tag": "拦截",
 			"text": "可拦截队友受到的攻击",
-			"detail": "⚡ 高速拦截 · 速 %d > %d · 替%s接招" % [hero.speed, enemy.speed, ally_name]
+			"detail": "✦ 高速拦截 · 速 %d > %d · 替%s接招" % [hero.speed, enemy.speed, ally_name]
 		}
 	var solo_bonus := " (+%d伤)" % Rules.UNOPPOSED_BONUS if battle.unopposed_bonus_enabled else ""
 	if not enemy.active:
-		return {"valid": true, "kind": "solo", "tag": "单打", "text": "空槽 · 可单方面攻击%s" % solo_bonus, "detail": "🗡 空槽 · 单方面攻击%s" % solo_bonus}
+		return {"valid": true, "kind": "solo", "tag": "单打", "text": "空槽 · 可单方面攻击%s" % solo_bonus, "detail": "▸ 空槽 · 单方面攻击%s" % solo_bonus}
 	if enemy.category == 2:
-		return {"valid": true, "kind": "solo", "tag": "单打", "text": "防御格 · 可单方面攻击%s" % solo_bonus, "detail": "🗡 防御格 · 单方面攻击%s" % solo_bonus}
-	return {"valid": true, "kind": "solo", "tag": "单打", "text": "可单方面攻击%s · 对方原行动照常" % solo_bonus, "detail": "🗡 单方面攻击%s · 对方原行动照常" % solo_bonus}
+		return {"valid": true, "kind": "solo", "tag": "单打", "text": "防御格 · 可单方面攻击%s" % solo_bonus, "detail": "▸ 防御格 · 单方面攻击%s" % solo_bonus}
+	return {"valid": true, "kind": "solo", "tag": "单打", "text": "可单方面攻击%s · 对方原行动照常" % solo_bonus, "detail": "▸ 单方面攻击%s · 对方原行动照常" % solo_bonus}
 
 func _hero_slot_guidance(slot_id: int) -> Dictionary:
 	var slot: Dictionary = battle.hero_slots[slot_id]
@@ -713,7 +897,9 @@ func _refresh(state: Dictionary) -> void:
 	stage.target_slot = selected_target
 	stage.selected_hero = state.hero_slots[selected_slot].unit
 	stage.selected_enemy = selected_target / 3
-	header.text = "余烬交锋   ROUND %02d   cost %d / 预留 %d" % [state.turn, state.cost, state.reserved]
+	stage.has_selected_card = not busy and state.phase == "response" and selected_card >= 0 and selected_card < battle.hand.size()
+	stage.selected_card_targets_enemy = Rules.targets_enemy(battle.hand[selected_card]) if stage.has_selected_card else true
+	header.text = "R%02d · cost %d/%d" % [state.turn, state.cost, state.reserved]
 	hero_picker.clear()
 	enemy_picker.clear()
 	for slot in state.hero_slots:
@@ -744,8 +930,10 @@ func _refresh(state: Dictionary) -> void:
 		control.disabled = busy or state.phase != "response"
 	_refresh_ally_target_picker(state)
 	var support: Dictionary = state.get("shared_support_slot", {})
-	support_slot_button.text = "共有辅助槽 · %s" % (Rules.SKILLS[support.key].name if support.get("active", false) else "空")
+	var support_active: bool = bool(support.get("active", false))
+	support_slot_button.text = "共有辅助槽 · %s" % (Rules.SKILLS[support.key].name if support_active else "空")
 	support_slot_button.tooltip_text = "选择防御或辅助牌，再点击放入。辅助牌优先结算。点击已放入的牌可撤销。"
+	_style_support_button(support_active)
 	restart_button.disabled = busy
 	encounter_button.disabled = busy
 	team_button.disabled = busy
@@ -759,8 +947,8 @@ func _refresh(state: Dictionary) -> void:
 		var show_piles: bool = state.get("deck_cycle_enabled", false)
 		draw_pile_button.visible = show_piles
 		discard_pile_button.visible = show_piles
-		draw_pile_button.text = "📚 抽牌 %d" % int(state.get("draw_count", 0))
-		discard_pile_button.text = "♻ 弃牌 %d" % int(state.get("discard_count", 0))
+		draw_pile_button.text = "◈ 抽牌 %d" % int(state.get("draw_count", 0))
+		discard_pile_button.text = "↺ 弃牌 %d" % int(state.get("discard_count", 0))
 		draw_pile_button.disabled = busy
 		discard_pile_button.disabled = busy
 	if setup_button != null:
@@ -778,44 +966,44 @@ func _refresh(state: Dictionary) -> void:
 	if is_instance_valid(momentum_label) and is_instance_valid(momentum_panel):
 		match m:
 			1:
-				momentum_label.text = "⚡ 势能 ×1 ｜ 势能起 · 拼点+1"
+				momentum_label.text = "◆ 势能 ×1 ｜ 势能起 · 拼点+1"
 				momentum_label.add_theme_color_override("font_color", Color("f0ebd8"))
 				momentum_panel.show()
 			2:
-				momentum_label.text = "⚡ 势能 ×2 ｜ 势如破竹 · 拼点+1 震击+3"
+				momentum_label.text = "◆ 势能 ×2 ｜ 势如破竹 · 拼点+1 震击+3"
 				momentum_label.add_theme_color_override("font_color", Color("ffd700"))
 				momentum_panel.show()
 			3:
-				momentum_label.text = "🔥 势能 ×3 MAX ｜ 势不可挡 · 拼点+2 贯穿+6"
+				momentum_label.text = "✦ 势能 ×3 MAX ｜ 势不可挡 · 拼点+2 贯穿+6"
 				momentum_label.add_theme_color_override("font_color", Color("ff7043"))
 				momentum_panel.show()
 			_:
 				momentum_label.text = "势能 ×0"
 				momentum_label.add_theme_color_override("font_color", Color("a89f91"))
 				momentum_panel.visible = not busy and state.phase == "response" and m > 0
-	ally_status.text = "我方  ·  规划中    已安排 %d 次行动" % count
-	enemy_status.text = "敌方  ·  已锁定    目标公开 / 技能隐藏"
+	ally_status.text = "规划中 · 已排 %d" % count
+	enemy_status.text = "敌方已锁定"
 	if selected_card >= 0 and selected_card < battle.hand.size():
 		var sel_key: String = battle.hand[selected_card]
 		var sel_name: String = Rules.SKILLS[sel_key].name
 		if not Rules.targets_enemy(sel_key):
-			guide.text = "① 已选【%s】 → ② 直接点击上方亮起的蓝色「防」槽安排（右键可撤销） → ③ 准备交锋" % sel_name
+			guide.text = "① 已选【%s】 → ② 拖到或点击亮起的蓝色「防」槽（右键撤销） → ③ 右侧「准备交锋」" % sel_name
 		else:
-			guide.text = "① 已选【%s】 → ② 直接点击带「迎击/拦截/单打」标的敌方槽，或从亮起我方槽拖过去 → ③ 准备交锋" % sel_name
+			guide.text = "① 已选【%s】 → ② 拖到或点击带「迎击/拦截/单打」标的敌方槽 → ③ 右侧「准备交锋」" % sel_name
 	elif count > 0:
-		guide.text = "已安排 %d 次行动 · 可继续选牌或右键我方槽撤销；安排完毕点击「准备交锋」" % count
+		guide.text = "已安排 %d 次行动 · 可继续拖牌/点牌，右键我方槽撤销；完毕点右侧「准备交锋」" % count
 	else:
-		guide.text = "① 从下方选择手牌 → ② 点击高亮目标槽或从我方槽拖向敌方槽 → ③ 准备交锋"
+		guide.text = "① 拖动或点击下方手牌 → ② 落到高亮目标槽 / 敌人 / 共有辅助槽 → ③ 准备交锋"
 	if state.hero_slots.any(func(slot: Dictionary) -> bool: return slot.get("flexible", false)):
-		enemy_status.text = "敌方  ·  时间停止"
+		enemy_status.text = "敌方 · 时间停止"
 		guide.text = "本回合只有咲夜能行动，可以在三个技能槽安排任意类别的牌"
 	if busy:
-		ally_status.text = "我方  ·  已准备    交锋中"
-		enemy_status.text = "敌方  ·  已准备    技能已揭晓"
+		ally_status.text = "交锋中"
+		enemy_status.text = "技能已揭晓"
 		guide.text = "双方已锁定，按速度依次交锋，请等待本回合结束。"
 	if not state.outcome.is_empty():
-		ally_status.text = "我方  ·  胜利" if state.outcome == "victory" else "我方  ·  败北"
-		enemy_status.text = "敌方  ·  已击败" if state.outcome == "victory" else "敌方  ·  获胜"
+		ally_status.text = "我方胜利" if state.outcome == "victory" else "我方败北"
+		enemy_status.text = "敌方击败" if state.outcome == "victory" else "敌方获胜"
 		guide.text = "战斗结束 · 点击右上角「重新开始」再试一次。"
 	if state.phase == "response" and not busy:
 		_hint()
@@ -931,6 +1119,7 @@ func _select_card(index: int) -> void:
 			selected_slot = base_id + want_cat
 	var slot := battle.hero_slots[selected_slot]
 	enhance_selected = slot.card == index and slot.get("enhanced", false)
+	hand_view.trigger_card_pulse(index)
 	sound.play_sound("select")
 	_refresh(battle.snapshot())
 
@@ -957,11 +1146,59 @@ func _quick_cancel(slot_id: int) -> void:
 		return
 	if slot_id == -2:
 		battle.cancel_support()
+		sound.play_sound("click")
 		log_label.text = "已撤销共有辅助行动。"
 		_refresh(battle.snapshot())
 		return
 	selected_slot = slot_id
 	_cancel()
+
+func _on_card_dropped_on_slot(card_index: int, allied: bool, slot_id: int) -> void:
+	if busy or battle.phase != "response" or card_index < 0 or card_index >= battle.hand.size():
+		return
+	var owner := Rules.card_owner(battle.hand[card_index])
+	if owner >= 0:
+		for i in battle.heroes.size():
+			if int(battle.heroes[i].character_id) == owner:
+				selected_slot = i * 3
+				break
+	if allied:
+		selected_slot = slot_id
+	else:
+		selected_target = slot_id
+	selected_card = card_index
+	if not battle.hero_slots[selected_slot].get("flexible", false):
+		var want_cat := battle.category_for(battle.hand[card_index])
+		var base_id := selected_slot - int(battle.hero_slots[selected_slot].category)
+		if want_cat == 0 and battle.flex_attack_in_ultimate:
+			if not battle.slot_accepts_category(battle.hero_slots[selected_slot], battle.hand[card_index]) or battle.hero_slots[selected_slot].active:
+				if not battle.hero_slots[base_id].active:
+					selected_slot = base_id
+				elif not battle.hero_slots[base_id + 1].active:
+					selected_slot = base_id + 1
+				else:
+					selected_slot = base_id
+		else:
+			selected_slot = base_id + want_cat
+	_assign()
+
+func _on_card_dropped_on_enemy(card_index: int, enemy_idx: int) -> void:
+	if busy or battle.phase != "response" or card_index < 0 or card_index >= battle.hand.size():
+		return
+	selected_card = card_index
+	var owner := Rules.card_owner(battle.hand[card_index])
+	if owner >= 0:
+		for i in battle.heroes.size():
+			if int(battle.heroes[i].character_id) == owner:
+				selected_slot = i * 3
+				break
+	if not Rules.targets_enemy(battle.hand[card_index]):
+		sound.play_sound("error")
+		log_label.text = "防御/辅助牌请拖到我方蓝色「防」槽或「共有辅助槽」。"
+		_refresh(battle.snapshot())
+		return
+	_on_unit_selected(false, enemy_idx)
+	_assign()
 
 func _on_shared_support_dropped(source_id: int) -> void:
 	if busy or battle.phase != "response":
@@ -987,23 +1224,37 @@ func _assign_shared_support() -> void:
 	var can_support: bool = not key.is_empty() and (Rules.SKILLS[key].kind == "support" or battle.category_for(key) == 2)
 	if support.active and (support.card_idx == selected_card or not can_support):
 		battle.cancel_support()
+		sound.play_sound("click")
 		log_label.text = "已撤销共有辅助行动。"
 	else:
 		if not can_support:
+			sound.play_sound("error")
 			log_label.text = "先选择一张防御或辅助牌，再点击共有辅助槽。"
 			return
 		if enhance_selected:
+			sound.play_sound("error")
 			log_label.text = "共有辅助槽只使用普通效果。请关闭强化，或安排到个人行动槽。"
 			return
 		var unit: int = battle.hero_slots[selected_slot].unit
 		var error := battle.assign_support(selected_card, unit, selected_target, _chosen_support_target())
-		log_label.text = "已放入共有辅助槽，将先于普通行动结算。" if error.is_empty() else error
+		if error.is_empty():
+			sound.play_sound("card_place")
+			var sname: String = String(Rules.SKILLS[key].name) if Rules.SKILLS.has(key) else key
+			stage.play_card_commit_fx(stage.SHARED_SUPPORT_RECT.get_center(), Color("f5c963"), sname, "support")
+			log_label.text = "已放入共有辅助槽，将先于普通行动结算。"
+		else:
+			sound.play_sound("error")
+			log_label.text = error
 	_refresh(battle.snapshot())
 
 func _refresh_ally_target_picker(state: Dictionary) -> void:
 	var skill: Dictionary = Rules.SKILLS[state.hand[selected_card]] if selected_card >= 0 and selected_card < state.hand.size() else {}
 	var friendly: bool = skill.get("can_target_ally", false)
 	ally_target_picker.visible = not busy and state.phase == "response" and (friendly or skill.get("can_support_ally", false))
+	if is_instance_valid(selectors_bar):
+		selectors_bar.visible = _manual_expanded or ally_target_picker.visible
+		if is_instance_valid(manual_toggle_button):
+			manual_toggle_button.text = "手动槽 ▴" if selectors_bar.visible else "手动槽 ▾"
 	if not ally_target_picker.visible:
 		return
 	var unit: int = state.hero_slots[selected_slot].unit
@@ -1051,133 +1302,35 @@ func _confirm_ally_target() -> void:
 func _assign() -> void:
 	if busy:
 		return
-	var error := battle.assign(selected_card, selected_slot, selected_target, enhance_selected, false, _chosen_support_target())
+	var card_idx := selected_card
+	var error := battle.assign(card_idx, selected_slot, selected_target, enhance_selected, false, _chosen_support_target())
+	if error.is_empty():
+		var ckey := String(battle.hand[card_idx]) if card_idx >= 0 and card_idx < battle.hand.size() else ""
+		var sname := String(Rules.SKILLS[ckey].name) if Rules.SKILLS.has(ckey) else ""
+		var fx_col := Color("f5c963") if Rules.targets_enemy(ckey) else Color("62dff0")
+		sound.play_sound("card_place")
+		stage.play_card_commit_fx(stage.slot_position(true, selected_slot), fx_col, sname, "h_%d" % selected_slot)
+		log_label.text = "已安排【%s】，可撤销或改目标。" % sname
+	else:
+		sound.play_sound("error")
+		log_label.text = error
 	_refresh(battle.snapshot())
-	log_label.text = "已安排，可撤销或改目标。" if error.is_empty() else error
 
 func _cancel() -> void:
 	if busy:
 		return
 	battle.cancel(selected_slot)
 	enhance_selected = false
+	sound.play_sound("click")
 	_refresh(battle.snapshot())
 	log_label.text = "已撤销，预留 cost 已释放。"
 
 func _auto_plan() -> void:
 	if busy or battle.phase != "response":
 		return
-	var covered := {}
-	for slot in battle.hero_slots:
-		if slot.active and not slot.has("ally_target") and Rules.targets_enemy(slot.key) and battle.can_clash(slot, battle.enemy_slots[slot.target]):
-			covered[slot.target] = true
-	var slots: Array[Dictionary] = battle.hero_slots.duplicate()
-	slots.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return _auto_slot_order(a) < _auto_slot_order(b))
-	for slot in slots:
-		if slot.active:
-			continue
-		var own_targets: Array[int] = []
-		var intercepts: Array[int] = []
-		var remaining_targets: Array[int] = []
-		for enemy in battle.enemy_slots:
-			if battle.enemies[enemy.unit].hp <= 0:
-				continue
-			if covered.has(enemy.id) or not battle.can_clash(slot, enemy):
-				remaining_targets.append(enemy.id)
-			elif enemy.target == slot.unit:
-				own_targets.append(enemy.id)
-			else:
-				intercepts.append(enemy.id)
-		var targets := own_targets + intercepts + remaining_targets
-		for card in _card_order(slot.unit, int(slot.category)):
-			var key: String = battle.hand[card]
-			if Rules.targets_enemy(key):
-				var hero: Dictionary = battle.heroes[slot.unit]
-				var card_targets := targets
-				if key == Rules.ZiXingYC.RESIDUAL and not hero.organized_this_round:
-					card_targets = targets.filter(func(id: int) -> bool: return not battle.enemy_slots[id].active)
-					card_targets += targets.filter(func(id: int) -> bool: return battle.enemy_slots[id].active)
-				for target in card_targets:
-					var clashes := battle.can_clash(slot, battle.enemy_slots[target])
-					if covered.has(target) and (clashes or Rules.SKILLS[key].get("requires_clash", false)):
-						continue
-					var enhance := false
-					if key in Rules.ZiXi.CARDS and clashes:
-						var is_finisher := key == Rules.ZiXi.ALMOST_SURE
-						var full_causality: bool = hero.causality == Rules.ZiXi.CAUSALITY_MAX
-						enhance = is_finisher == full_causality and Rules.ZiXi.enhancement_error(hero, slot.id).is_empty()
-					if battle.assign(card, slot.id, target, enhance).is_empty():
-						if clashes:
-							covered[target] = true
-						break
-			else:
-				battle.assign(card, slot.id, -1)
-			if slot.active:
-				break
+	preload("res://scripts/auto_planner.gd").fill(battle)
 	_refresh(battle.snapshot())
-	log_label.text = "已自动安排，仍可修改；点击准备完成开始。"
-
-func _auto_slot_order(slot: Dictionary) -> int:
-	var hero: Dictionary = battle.heroes[slot.unit]
-	var priority := 2
-	if hero.character_id == Rules.ZIXI_ID:
-		var finisher: bool = hero.causality == Rules.ZiXi.CAUSALITY_MAX and hero.metaphysics >= Rules.ZiXi.ENHANCE_COST
-		if slot.category == (1 if finisher else 0):
-			priority = 0
-	elif hero.character_id == Rules.ZIXINGYC_ID and slot.category != 1:
-		priority = slot.category / 2
-	else:
-		# 大招格优化：若持有可用大招牌，优先规划大招格，防止普通攻击占用或费用被耗尽
-		if int(slot.category) == 1:
-			var has_ultimate := false
-			for card_idx in battle.hand.size():
-				var key: String = battle.hand[card_idx]
-				if battle.category_for(key) == 1:
-					var owner := Rules.card_owner(key)
-					if owner < 0 or owner == hero.character_id:
-						has_ultimate = true
-						break
-			if has_ultimate:
-				priority = 0
-	return priority * battle.hero_slots.size() + slot.id
-
-func _card_order(unit: int, slot_category: int = -1) -> Array:
-	var hero: Dictionary = battle.heroes[unit]
-	var owner_id := int(hero.character_id)
-	var order: Array = []
-	if owner_id == Rules.ZIXINGYC_ID:
-		var preferred := battle.hand.find(Rules.ZiXingYC.preferred_attack(hero))
-		if preferred >= 0:
-			order.append(preferred)
-	
-	if slot_category >= 0:
-		# 1. 本角色专属且类别完全契合的牌
-		for card in battle.hand.size():
-			var key: String = battle.hand[card]
-			if Rules.card_owner(key) == owner_id and battle.category_for(key) == slot_category and not order.has(card):
-				order.append(card)
-		# 2. 通用且类别完全契合的牌
-		for card in battle.hand.size():
-			var key: String = battle.hand[card]
-			if Rules.card_owner(key) < 0 and battle.category_for(key) == slot_category and not order.has(card):
-				order.append(card)
-		# 3. 大招格兼放攻击牌时的保底攻击填充（专属攻 -> 通用攻）
-		if slot_category == 1 and battle.flex_attack_in_ultimate:
-			for card in battle.hand.size():
-				var key: String = battle.hand[card]
-				if Rules.card_owner(key) == owner_id and battle.category_for(key) == 0 and not order.has(card):
-					order.append(card)
-			for card in battle.hand.size():
-				var key: String = battle.hand[card]
-				if Rules.card_owner(key) < 0 and battle.category_for(key) == 0 and not order.has(card):
-					order.append(card)
-
-	for card in battle.hand.size():
-		if Rules.card_owner(battle.hand[card]) == owner_id and not order.has(card):
-			order.append(card)
-	for card in battle.hand.size():
-		if Rules.card_owner(battle.hand[card]) < 0 and not order.has(card):
-			order.append(card)
-	return order
+	log_label.text = "已补齐可用行动，保留手动安排。可调整后再交锋。"
 
 func _resolve() -> void:
 	if busy or battle.phase != "response":
@@ -1217,7 +1370,7 @@ func _resolve() -> void:
 			"momentum_break":
 				log_label.text = "【拼刀落败】势能中断！"
 			"shatter_stagger":
-				log_label.text = "【💥 碎甲大失衡】引爆！受创 +50%，下回合速度锁死为 1！"
+				log_label.text = "【✦ 碎甲大失衡】引爆！受创 +50%，下回合速度锁死为 1！"
 				await get_tree().create_timer(0.4 / speed).timeout
 			"fracture_hit":
 				log_label.text = "【弱点命中】破损刻度增加至 %d/3！" % event.fracture

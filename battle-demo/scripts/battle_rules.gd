@@ -168,6 +168,7 @@ var _unopposed_strike_bonus := 0
 var deck_cycle_enabled := false
 var hand_draw_count := DEFAULT_DRAW_COUNT
 var deck_rng := RandomNumberGenerator.new()
+var item_rng := RandomNumberGenerator.new()
 var master_deck: Array[Dictionary] = []
 var draw_pile: Array[Dictionary] = []
 var discard_pile: Array[Dictionary] = []
@@ -244,7 +245,7 @@ func use_item(item_key: String) -> Dictionary:
 			cost += 4
 			return {"ok": true, "message": "使用了澄明甘露：获得 4 cost，灵台空明！"}
 		"gambler_die":
-			var d := (randi() % 6) + 1
+			var d := item_rng.randi_range(1, 6)
 			if d <= 3:
 				for h in heroes:
 					if h.hp > 0:
@@ -305,24 +306,28 @@ static func create_roster() -> Array[Dictionary]:
 		_init_unit_stagger_state(roster[id])
 	return roster
 
+static var _owners: Dictionary = {}
+static var _role_names: Array = []
+
 static func card_owner(key: String) -> int:
-	if key in Sakuya.CARDS:
-		return SAKUYA_ID
-	if key in Reimu.CARDS:
-		return REIMU_ID
-	if key in ZiXi.CARDS:
-		return ZIXI_ID
-	if key in ZiXingYC.CARDS:
-		return ZIXINGYC_ID
-	if key in Marisa.CARDS:
-		return MARISA_ID
-	if key in Pufufu.CARDS:
-		return PUFUFU_ID
-	if key in ZiWu.CARDS:
-		return ZIWU_ID
-	if Minghe.owns_card(key):
-		return MINGHE_ID
-	return int(SKILLS[key].get("owner", -1))
+	if _owners.is_empty():
+		var groups := {
+			SAKUYA_ID: Sakuya.CARDS, REIMU_ID: Reimu.CARDS, ZIXI_ID: ZiXi.CARDS,
+			ZIXINGYC_ID: ZiXingYC.CARDS, MARISA_ID: Marisa.CARDS,
+			PUFUFU_ID: Pufufu.CARDS, ZIWU_ID: ZiWu.CARDS, MINGHE_ID: Minghe.CARDS
+		}
+		for id in groups:
+			for card in groups[id]:
+				_owners[card] = id
+		for alias in Minghe.CARD_ALIASES:
+			_owners[alias] = MINGHE_ID
+	return _owners[key] if _owners.has(key) else int(SKILLS[key].get("owner", -1))
+
+static func _owner_error(owner: int) -> String:
+	if _role_names.is_empty():
+		for hero in create_roster():
+			_role_names.append(hero.name)
+	return "这张牌只能由%s使用" % _role_names[owner]
 
 static func available_cards(members: Array) -> Array:
 	var cards := BASE_CARDS + Sakuya.CARDS + Reimu.CARDS + ZiXi.CARDS + ZiXingYC.CARDS + Marisa.CARDS + Pufufu.CARDS + ZiWu.CARDS + Minghe.CARDS
@@ -348,6 +353,7 @@ func start(seed_value: int = 73129, encounter: int = 0, use_touhou_team: bool = 
 	else:
 		ally_clash_heads_chance = DEFAULT_CLASH_HEADS_CHANCE
 	deck_rng.seed = seed_value ^ 0x4445434B
+	item_rng.seed = seed_value ^ 0x4954454D
 	_unopposed_strike_bonus = 0
 	round_clash_bonus = 0
 	var members: Array = lineup if not lineup.is_empty() else (ZIWU_LINEUP if use_ziwu_team else (PUFUFU_LINEUP if use_pufufu_team else (ZIXINGYC_LINEUP if use_zixingyc_team else (ZIXI_LINEUP if use_zixi_team else (TOUHOU_LINEUP if use_touhou_team else DEFAULT_LINEUP)))))
@@ -700,25 +706,18 @@ static func group_action_limit(slot: Dictionary) -> int:
 func card_effective_cost(card_idx: int) -> int:
 	if card_idx < 0 or card_idx >= hand.size():
 		return 0
-	var key: String = hand[card_idx]
-	var base_cost: int = int(SKILLS[key].cost) if SKILLS.has(key) else 0
-	if card_idx < hand_instances.size():
-		var enchant: String = String(hand_instances[card_idx].get("enchant", ""))
-		if enchant == "rune_feather":
-			return maxi(1, base_cost - 1) if base_cost > 0 else 0
-	return base_cost
+	return _effective_cost(hand[card_idx], card_idx)
 
 func slot_effective_cost(slot: Dictionary) -> int:
-	var key: String = String(slot.get("key", ""))
-	if key.is_empty():
+	return _effective_cost(slot.get("key", ""), slot.get("card", -1))
+
+func _effective_cost(key: String, index: int) -> int:
+	if not SKILLS.has(key):
 		return 0
-	var base_cost: int = int(SKILLS[key].cost) if SKILLS.has(key) else 0
-	var card_idx: int = int(slot.get("card", -1))
-	if card_idx >= 0 and card_idx < hand_instances.size():
-		var enchant: String = String(hand_instances[card_idx].get("enchant", ""))
-		if enchant == "rune_feather":
-			return maxi(1, base_cost - 1) if base_cost > 0 else 0
-	return base_cost
+	var price: int = SKILLS[key].cost
+	if price > 1 and index >= 0 and index < hand_instances.size() and hand_instances[index].get("enchant") == "rune_feather":
+		return price - 1
+	return price
 
 func _clash_enchant_bonus(hero_slot: Dictionary) -> int:
 	var card_idx: int = int(hero_slot.get("card", -1))
@@ -734,17 +733,55 @@ func reserved_cost() -> int:
 			total += slot_effective_cost(slot)
 	return total
 
+# Consecutive animation events share unchanged, read-only views. A public
+# snapshot without a previous frame always owns a fresh copy.
+func _frame_array(previous: Dictionary, key: StringName, current: Array) -> Array:
+	var prior = previous.get(key)
+	if prior != null and prior == current:
+		return prior
+	return current.duplicate(true)
+
 func snapshot() -> Dictionary:
-	var public_enemies := enemy_slots.duplicate(true)
+	return _event_frame({})
+
+func _event_frame(previous: Dictionary) -> Dictionary:
+	# Cards only move between piles outside resolution, after the last event.
+	var reuse_cards: bool = phase == "resolve" and previous.get("phase") == "resolve"
+	var public_enemies := _frame_array(previous, &"enemy_slots", enemy_slots)
 	if phase == "response":
 		for slot in public_enemies:
 			slot.erase("key")
 			slot.erase("card")
-	return {"heroes": heroes.duplicate(true), "enemies": enemies.duplicate(true), "hand": hand.duplicate(), "hand_instances": hand_instances.duplicate(true), "hero_slots": hero_slots.duplicate(true), "enemy_slots": public_enemies, "cost": cost, "reserved": reserved_cost() if phase == "response" else 0, "turn": turn, "plays": plays, "outcome": outcome, "phase": phase, "touhou_team": touhou_team, "extra_income": extra_income, "ally_clash_heads_chance": ally_clash_heads_chance, "stagger_enabled": stagger_enabled, "overwhelm_enabled": overwhelm_enabled, "deck_cycle_enabled": deck_cycle_enabled, "hand_draw_count": hand_draw_count, "draw_count": draw_pile.size(), "discard_count": discard_pile.size(), "draw_pile": draw_pile.duplicate(true), "discard_pile": discard_pile.duplicate(true), "round_momentum": round_momentum, "shared_support_slot": shared_support_slot.duplicate()}
+	return {
+		"heroes": _frame_array(previous, &"heroes", heroes),
+		"enemies": _frame_array(previous, &"enemies", enemies),
+		"hand": hand.duplicate(), "hand_instances": previous.hand_instances if reuse_cards else hand_instances.duplicate(true),
+		"hero_slots": _frame_array(previous, &"hero_slots", hero_slots), "enemy_slots": public_enemies,
+		"cost": cost, "reserved": reserved_cost() if phase == "response" else 0,
+		"turn": turn, "plays": plays, "outcome": outcome, "phase": phase,
+		"touhou_team": touhou_team, "extra_income": extra_income, "ally_clash_heads_chance": ally_clash_heads_chance,
+		"stagger_enabled": stagger_enabled, "overwhelm_enabled": overwhelm_enabled,
+		"deck_cycle_enabled": deck_cycle_enabled, "hand_draw_count": hand_draw_count,
+		"draw_count": draw_pile.size(), "discard_count": discard_pile.size(),
+		"draw_pile": previous.draw_pile if reuse_cards else draw_pile.duplicate(true),
+		"discard_pile": previous.discard_pile if reuse_cards else discard_pile.duplicate(true),
+		"round_momentum": round_momentum, "shared_support_slot": shared_support_slot.duplicate()
+	}
+
+static var _categories: Dictionary = {}
+static var _enemy_targets: Dictionary = {}
+
+static func _index_skills() -> void:
+	for key in SKILLS:
+		var skill: Dictionary = SKILLS[key]
+		var support: bool = skill.kind in ["guard", "support"]
+		_categories[key] = int(skill.get("category", 2 if support else (1 if skill.kind == "ultimate" else 0)))
+		_enemy_targets[key] = bool(skill.get("targeted", not support and _categories[key] != 2))
 
 func category_for(key: String) -> int:
-	var skill: Dictionary = SKILLS[key]
-	return int(skill.get("category", 2 if skill.kind in ["guard", "support"] else (1 if skill.kind == "ultimate" else 0)))
+	if _categories.is_empty():
+		_index_skills()
+	return _categories[key]
 
 static func clash_bonus(key: String, unit: int, preparation: int) -> int:
 	if key == "exploit" and preparation > 0:
@@ -755,8 +792,9 @@ static func ally_guard_amount(key: String) -> int:
 	return 8 if key == "light_guard" else (6 if key == "cover" else 4)
 
 static func targets_enemy(key: String) -> bool:
-	var skill: Dictionary = SKILLS[key]
-	return bool(skill.get("targeted", skill.kind not in ["guard", "support"] and int(skill.get("category", -1)) != 2))
+	if _enemy_targets.is_empty():
+		_index_skills()
+	return _enemy_targets[key]
 
 func can_clash(hero: Dictionary, enemy: Dictionary) -> bool:
 	return enemy.active and enemy.category != 2 and (hero.unit == enemy.target or hero.speed > enemy.speed or heroes[hero.unit].get("ignores_intercept_speed", false))
@@ -802,7 +840,7 @@ func can_assign(card: int, slot_id: int, target: int, enhanced: bool = false, fr
 	var skill: Dictionary = SKILLS[key]
 	var owner := card_owner(key)
 	if owner >= 0 and owner != heroes[slot.unit].character_id:
-		return "这张牌只能由%s使用" % create_roster()[owner].name
+		return _owner_error(owner)
 	var need_fluff := int(skill.get("requires_fluff", 0))
 	if need_fluff > 0 and int(heroes[slot.unit].get("fluff", 0)) < need_fluff:
 		return "需要至少 %d 层蓬松" % need_fluff
@@ -964,7 +1002,7 @@ func assign_support(card_idx: int, hero_idx: int, target: int = -1, support_targ
 		return "请选择存活的其他队员"
 	var owner := card_owner(key)
 	if owner >= 0 and owner != hero.character_id:
-		return "这张牌只能由%s使用" % create_roster()[owner].name
+		return _owner_error(owner)
 	var need_fluff := int(skill.get("requires_fluff", 0))
 	if need_fluff > 0 and int(hero.get("fluff", 0)) < need_fluff:
 		return "需要至少 %d 层蓬松" % need_fluff
@@ -2246,5 +2284,5 @@ func _check_outcome(events: Array[Dictionary]) -> void:
 		_emit(events, {"type": "outcome", "result": outcome})
 
 func _emit(events: Array[Dictionary], event: Dictionary) -> void:
-	event["snapshot"] = snapshot()
+	event["snapshot"] = _event_frame(events[-1].get("snapshot", {}) if not events.is_empty() else {})
 	events.append(event)

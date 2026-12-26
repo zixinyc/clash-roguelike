@@ -48,54 +48,94 @@ var cards: Array[DemoCardView] = []
 var displayed_hand: Array = []
 var card_row: HBoxContainer
 
+const Art = preload("res://scripts/map_visuals.gd")
+var light_mode := Art.Light.DAY
+
+func set_lighting(mode: int) -> void:
+	light_mode = mode
+	var panel := get_theme_stylebox("panel") as StyleBoxFlat
+	panel.bg_color = Art.LIGHTS[mode].panel
+	panel.border_color = Art.LIGHTS[mode].rim
+	panel.set_border_width_all(2)
+	panel.border_width_top = 3
+	for card in cards:
+		card.light_mode = mode
+		card.queue_redraw()
+
 func _ready() -> void:
 	var panel := StyleBoxFlat.new()
-	panel.bg_color = Color("121e27")
-	panel.border_color = Color("354751")
-	panel.set_border_width_all(1)
+	panel.bg_color = Color("241b13")
+	panel.border_color = Color("8c6b3b")
+	panel.set_border_width_all(2)
+	panel.border_width_top = 3
 	panel.set_corner_radius_all(8)
-	panel.set_content_margin_all(9)
+	panel.content_margin_left = 8
+	panel.content_margin_right = 8
+	panel.content_margin_top = 6
+	panel.content_margin_bottom = 6
 	add_theme_stylebox_override("panel", panel)
 	var body := VBoxContainer.new()
-	body.add_theme_constant_override("separation", 6)
+	body.add_theme_constant_override("separation", 4)
 	add_child(body)
-	var crew := HBoxContainer.new()
-	body.add_child(crew)
+	# Merged Row 1: Hero Tabs + Filter Tabs (saves ~34px height for bigger battlefield)
+	var header_bar := HBoxContainer.new()
+	header_bar.add_theme_constant_override("separation", 6)
+	body.add_child(header_bar)
 	for unit in ROLE_COLORS.size():
 		var tab := Button.new()
 		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tab.add_theme_font_size_override("font_size", 13)
 		tab.pressed.connect(func() -> void: hero_selected.emit(unit))
-		crew.add_child(tab)
+		header_bar.add_child(tab)
 		hero_buttons.append(tab)
-	var groups := HBoxContainer.new()
-	body.add_child(groups)
-	role_summary = Label.new()
-	role_summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	role_summary.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	groups.add_child(role_summary)
+	var sep := VSeparator.new()
+	header_bar.add_child(sep)
 	enhance_toggle = CheckButton.new()
 	enhance_toggle.text = "强化 · 3 层"
+	enhance_toggle.add_theme_font_size_override("font_size", 12)
 	enhance_toggle.toggled.connect(func(enabled: bool) -> void: enhancement_changed.emit(enabled))
-	groups.add_child(enhance_toggle)
+	header_bar.add_child(enhance_toggle)
 	all_playable_button = Button.new()
-	all_playable_button.custom_minimum_size.x = 108
+	all_playable_button.custom_minimum_size.x = 92
+	all_playable_button.add_theme_font_size_override("font_size", 12)
 	all_playable_button.visible = false
 	all_playable_button.pressed.connect(_choose_all_playable)
-	groups.add_child(all_playable_button)
+	header_bar.add_child(all_playable_button)
 	for shared in [false, true]:
 		var tab := Button.new()
-		tab.custom_minimum_size.x = 102
+		tab.custom_minimum_size.x = 76
+		tab.add_theme_font_size_override("font_size", 12)
 		tab.pressed.connect(_choose_group.bind(shared))
-		groups.add_child(tab)
+		header_bar.add_child(tab)
 		group_buttons.append(tab)
-	card_row = HBoxContainer.new()
-	card_row.add_theme_constant_override("separation", 8)
-	body.add_child(card_row)
+	# Compact Row 2: Active Hero Mechanism + Selected Card Full Detail
+	var info_bar := HBoxContainer.new()
+	info_bar.add_theme_constant_override("separation", 10)
+	body.add_child(info_bar)
+	role_summary = Label.new()
+	role_summary.add_theme_font_size_override("font_size", 12)
+	role_summary.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	info_bar.add_child(role_summary)
+	var info_sep := Label.new()
+	info_sep.text = "│"
+	info_sep.add_theme_font_size_override("font_size", 12)
+	info_sep.add_theme_color_override("font_color", Color("7a6852"))
+	info_bar.add_child(info_sep)
 	detail = Label.new()
-	detail.add_theme_font_size_override("font_size", 15)
-	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	detail.custom_minimum_size.y = 25
-	body.add_child(detail)
+	detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	detail.add_theme_font_size_override("font_size", 12)
+	detail.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	detail.clip_text = true
+	detail.custom_minimum_size.y = 20
+	info_bar.add_child(detail)
+	card_row = HBoxContainer.new()
+	card_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	card_row.add_theme_constant_override("separation", 6)
+	body.add_child(card_row)
+
+func trigger_card_pulse(hand_index: int) -> void:
+	if hand_index >= 0 and hand_index < cards.size() and is_instance_valid(cards[hand_index]):
+		cards[hand_index].trigger_play_pulse()
 
 func _choose_all_playable() -> void:
 	if show_all_playable:
@@ -112,16 +152,19 @@ func _choose_group(shared: bool) -> void:
 
 func _tab_state(tab: Button, active: bool, accent: Color) -> void:
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color("21323c").lerp(accent, 0.12) if active else Color("16232c")
-	style.border_color = accent if active else Color("354751")
+	var base: Color = Art.LIGHTS[light_mode].button
+	style.bg_color = base.lerp(accent, 0.24) if active else base.darkened(0.28)
+	style.border_color = accent if active else Color(Art.LIGHTS[light_mode].rim, 0.65)
 	style.set_border_width_all(1)
 	style.border_width_bottom = 3 if active else 1
 	style.set_corner_radius_all(5)
 	style.set_content_margin_all(6)
 	tab.add_theme_stylebox_override("normal", style)
 	var hover := style.duplicate() as StyleBoxFlat
-	hover.bg_color = style.bg_color.lightened(0.08)
+	hover.bg_color = style.bg_color.lightened(0.10)
+	hover.border_color = accent.lightened(0.15) if active else Art.LIGHTS[light_mode].sun
 	tab.add_theme_stylebox_override("hover", hover)
+	tab.add_theme_color_override("font_color", Color("fff8e8") if active else Color("c9c0ae" if light_mode != Art.Light.MOON else "a9c1da"))
 
 func _add_cards(hand: Array) -> void:
 	for node in card_row.get_children():
@@ -143,6 +186,7 @@ func _add_cards(hand: Array) -> void:
 	for i in order_indices:
 		var key: String = hand[i]
 		var card := Card.new()
+		card.light_mode = light_mode
 		card.skill_key = key
 		card.hand_index = i
 		card.skill = Rules.SKILLS[key]
@@ -246,7 +290,7 @@ func refresh(state: Dictionary, unit: int, selection: int, planning: bool, slot_
 		enhance_toggle.tooltip_text = enhancement_error if not enhancement_error.is_empty() else selected_skill.get("enhance_description", "")
 		enhance_toggle.set_pressed_no_signal(enhance)
 	role_summary.add_theme_color_override("font_color", ROLE_COLORS[unit])
-	detail.add_theme_color_override("font_color", Color("d7e0e1"))
+	detail.add_theme_color_override("font_color", Color("f4e7ce"))
 	visible_indices.clear()
 	var personal_count := 0
 	var shared_count := 0
@@ -293,3 +337,18 @@ func refresh(state: Dictionary, unit: int, selection: int, planning: bool, slot_
 	for i in group_buttons.size():
 		group_buttons[i].disabled = not planning or not (has_shared if i == 1 else has_personal)
 		_tab_state(group_buttons[i], (not show_all_playable) and bool(i) == show_shared, ROLE_COLORS[unit])
+	# Apply gentle trading-card fan arch across visible cards
+	var n_vis := visible_indices.size()
+	card_row.add_theme_constant_override("separation", 2 if n_vis >= 7 else 6)
+	for k in n_vis:
+		var c: DemoCardView = cards[visible_indices[k]]
+		if n_vis <= 2:
+			c.fan_angle = 0.0
+			c.fan_drop = 0.0
+		else:
+			var norm := (float(k) / float(n_vis - 1)) * 2.0 - 1.0 # -1 .. +1
+			c.fan_angle = norm * minf(0.036, 0.012 * float(n_vis - 2))
+			c.fan_drop = absf(norm) * absf(norm) * 7.0
+		if not c.selected and not c.hovered:
+			c.tilt = c.fan_angle
+		c.queue_redraw()

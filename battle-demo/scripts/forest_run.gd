@@ -111,6 +111,9 @@ var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var dice_rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var card_rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var destiny_rng: RandomNumberGenerator = RandomNumberGenerator.new()
+var battle_rng := RandomNumberGenerator.new()
+var item_rng := RandomNumberGenerator.new()
+var expedition_seed: int
 var destiny: int = 0
 var destiny_tier: int = 0
 var destiny_gate_claimed: Dictionary = {}
@@ -123,10 +126,8 @@ var shop_removal_used: Dictionary = {}
 func initialize(map_def: RefCounted, initial_roster: int = 0, initial_relics: Array[String] = [], initial_items: Array[String] = [], seed_val: int = 1337, custom_lineup: Array = [], custom_deck: Array = []) -> void:
 	reserve_stats.clear()
 	map = map_def
-	rng.seed = seed_val
-	dice_rng.seed = seed_val ^ 0x51A7D1CE
-	card_rng.seed = seed_val ^ 0x43415244
-	destiny_rng.seed = seed_val ^ 0x44455354
+	expedition_seed = seed_val
+	_seed_floor(seed_val)
 	roster_id = initial_roster
 	floor_level = 1
 	won_expedition = false
@@ -207,6 +208,18 @@ func initialize(map_def: RefCounted, initial_roster: int = 0, initial_relics: Ar
 	reveal()
 	message = "请先掷出行动骰（1d4）决定本回合可行动步数，沿林间小径探索。"
 	log_event("小队进入焦黑森林第 %d 层，归途石门已在身后闭锁。请掷出行动骰决定步数。" % floor_level)
+
+func _seed_floor(value: int) -> void:
+	rng.seed = value
+	dice_rng.seed = value ^ 0x51A7D1CE
+	card_rng.seed = value ^ 0x43415244
+	destiny_rng.seed = value ^ 0x44455354
+	battle_rng.seed = value ^ 0x42415454
+	item_rng.seed = value ^ 0x4954454D
+
+func next_floor_seed() -> int:
+	# Match the expedition audit. Earlier detours cannot reroll later layouts.
+	return expedition_seed + floor_level * 13217
 
 func apply_contract(p_contract_id: String) -> void:
 	contract_id = p_contract_id if CONTRACTS.has(p_contract_id) else "standard"
@@ -1131,22 +1144,23 @@ func _move_patrol() -> void:
 	if patrol_node.is_empty() or patrol_route.is_empty() or turn < patrol_return_turn:
 		return
 	var target_node := patrol_route[(patrol_waypoint + 1) % patrol_route.size()]
-	var links: Array = map.get_links(patrol_node).filter(func(e) -> bool: return e.kind != ForestMapGraph.RouteKind.SHORTCUT)
-	if links.is_empty():
-		return
-		
-	var best_next: String = ""
-	var best_dist: float = 9999.0
-	for e in links:
-		var other: String = e.other(patrol_node)
-		var d: float = map.distance(other, target_node)
-		if d < best_dist:
-			best_dist = d
-			best_next = other
-			
 	var old_patrol := patrol_node
-	if not best_next.is_empty():
-		patrol_node = best_next
+	# Grid patrol waypoints are normally adjacent. Only route around a gap.
+	var direct = map.edge_between(patrol_node, target_node)
+	if direct != null and direct.kind != ForestMapGraph.RouteKind.SHORTCUT:
+		patrol_node = target_node
+	else:
+		var best := 9999
+		for edge in map.get_links(old_patrol):
+			if edge.kind == ForestMapGraph.RouteKind.SHORTCUT:
+				continue
+			var other: String = edge.other(old_patrol)
+			var distance: int = map.distance_between(other, target_node)
+			if distance < best:
+				best = distance
+				patrol_node = other
+		if patrol_node == old_patrol:
+			return
 	if patrol_node == target_node:
 		patrol_waypoint = (patrol_waypoint + 1) % patrol_route.size()
 		
@@ -1398,10 +1412,7 @@ func advance_to_next_floor(new_map: RefCounted, seed_val: int = -1, modifier: St
 	pending = ""
 	map = new_map
 	if seed_val >= 0:
-		rng.seed = seed_val
-		dice_rng.seed = seed_val ^ 0x51A7D1CE
-		card_rng.seed = seed_val ^ 0x43415244
-		destiny_rng.seed = seed_val ^ 0x44455354
+		_seed_floor(seed_val)
 	pending_card_rewards.clear()
 	shop_card_offers.clear()
 	shop_removal_used.clear()

@@ -16,6 +16,7 @@ var card_list: VBoxContainer
 var enemy_picker: OptionButton
 var launch: Button
 var launch_explore: Button
+var launch_hunt: Button
 var deck_cycle_checkbox: CheckBox
 var summary: Label
 var page: MarginContainer
@@ -60,6 +61,10 @@ func _ready() -> void:
 	_refresh_lineup()
 	if not role_buttons.is_empty():
 		role_buttons[0].grab_focus()
+	var args := OS.get_cmdline_user_args()
+	var hunt_build := OS.get_executable_path().get_file().to_lower() == "moonhunt.exe"
+	if "--hunt" in args or (hunt_build and "--menu" not in args):
+		_start_exploration.call_deferred(-1, true)
 
 func _process(delta: float) -> void:
 	if page == null or not page.is_visible_in_tree():
@@ -149,9 +154,9 @@ func _build_header_bar() -> PanelContainer:
 	brand.add_theme_constant_override("separation", 2)
 	hbox.add_child(brand)
 
-	var title := _label("🔥 余烬交锋  ·  CLASH ROGUELIKE", 26, MapVisuals.SUN_GOLD)
+	var title := _label("余烬交锋  ·  CLASH ROGUELIKE", 26, MapVisuals.SUN_GOLD)
 	brand.add_child(title)
-	var subtitle := _label("晨曦废林拼点构筑远征  ·  全 10 名出战角色已就绪", 13, Color("dfd2b5"))
+	var subtitle := _label("晨曦废林拼点构筑远征  ·  全 11 名出战角色已就绪", 13, Color("dfd2b5"))
 	brand.add_child(subtitle)
 
 	var mode_pill := PanelContainer.new()
@@ -163,13 +168,13 @@ func _build_header_bar() -> PanelContainer:
 	mode_pill.add_child(mode_row)
 
 	mode_single_btn = Button.new()
-	mode_single_btn.text = "🧭 单机模式"
+	mode_single_btn.text = "◆ 单机模式"
 	mode_single_btn.custom_minimum_size = Vector2(142, 40)
 	mode_single_btn.pressed.connect(_switch_top_mode.bind("single"))
 	mode_row.add_child(mode_single_btn)
 
 	mode_multi_btn = Button.new()
-	mode_multi_btn.text = "🌐 联机模式"
+	mode_multi_btn.text = "◈ 联机模式"
 	mode_multi_btn.custom_minimum_size = Vector2(142, 40)
 	mode_multi_btn.pressed.connect(_switch_top_mode.bind("multi"))
 	mode_row.add_child(mode_multi_btn)
@@ -188,7 +193,7 @@ func _build_singleplayer_view() -> HBoxContainer:
 	var cols := HBoxContainer.new()
 	cols.add_theme_constant_override("separation", 16)
 
-	# ── 左栏：远征小队集结（10 名角色 + 实时羁绊共鸣）──
+	# ── 左栏：远征小队集结（11 名角色 + 实时羁绊共鸣）──
 	var left_panel := PanelContainer.new()
 	left_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left_panel.size_flags_stretch_ratio = 1.08
@@ -366,8 +371,16 @@ func _build_explore_pane() -> VBoxContainer:
 	launch_explore.add_theme_stylebox_override("normal", MapVisuals.make_box(Color("7c531b"), MapVisuals.SUN_GOLD, 2, 8, 16, 10))
 	launch_explore.add_theme_stylebox_override("hover", MapVisuals.make_box(Color("996824"), Color("fff0b8"), 2, 8, 16, 10))
 	launch_explore.add_theme_stylebox_override("pressed", MapVisuals.make_box(Color("634012"), MapVisuals.SUN_GOLD, 2, 8, 16, 10))
+	var modes := HBoxContainer.new()
+	vbox.add_child(modes)
+	launch_hunt = launch_explore.duplicate() as Button
+	launch_hunt.text = "双猎追击 · 人机"
+	launch_hunt.tooltip_text = "先走 4 格，躲开两名猎人，抵达 I6 撤离。被追上时进入拼点战斗。"
+	launch_hunt.pressed.connect(_start_exploration.bind(-1, true))
 	launch_explore.pressed.connect(_start_exploration)
-	vbox.add_child(launch_explore)
+	for button in [launch_explore, launch_hunt]:
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		modes.add_child(button)
 
 	return vbox
 
@@ -496,7 +509,7 @@ func _build_multiplayer_view() -> HBoxContainer:
 	pvp_card.add_theme_stylebox_override("panel", MapVisuals.make_box(MapVisuals.PARCHMENT_SOFT, MapVisuals.WALNUT_BORDER, 1, 8, 16, 14))
 	pcol.add_child(pvp_card)
 
-	var pvp_desc := _label("双人实时局域网 / 房间联机对战模块将在单机版本验收完成后正式开放。\n\n• 双方暗置行动规划、同时锁定揭晓\n• 局域网建房 / IP 直连\n\n当前请优先体验【单机模式】的林地探索、全部 10 名角色与队伍羁绊共鸣！", 14, MapVisuals.INK_DARK)
+	var pvp_desc := _label("双人实时局域网 / 房间联机对战模块将在单机版本验收完成后正式开放。\n\n• 双方暗置行动规划、同时锁定揭晓\n• 局域网建房 / IP 直连\n\n当前请优先体验【单机模式】的林地探索、全部 11 名角色与队伍羁绊共鸣！", 14, MapVisuals.INK_DARK)
 	pvp_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	pvp_card.add_child(pvp_desc)
 
@@ -541,14 +554,14 @@ func _switch_single_subtab(tab: String) -> void:
 
 func _update_guidance_text() -> void:
 	if _current_top_mode == "multi":
-		guide_banner.text = "🌐 联机引导：左侧支持「输入相同种子码」与好友同步挑战同一张随机森林地图；右侧双人实时联机对战将在单机验收后开放。"
+		guide_banner.text = "◈ 联机引导：左侧支持「输入相同种子码」与好友同步挑战同一张随机森林地图；右侧双人实时联机对战将在单机验收后开放。"
 		return
 	if members.is_empty():
-		guide_banner.text = "⚠️ 请先在左侧点选 1～3 名出战角色（已收录灰烬、东方嘉宾、ZiXi、ZiXingYC、pufufu 与 ZiWu 等全部 10 名角色）。"
+		guide_banner.text = "◆ 请先在左侧点选 1～3 名出战角色（已收录灰烬、东方嘉宾、ZiXi、ZiXingYC、pufufu、ZiWu 与 minghe 等全部 11 名角色）。"
 	elif _current_single_subtab == "explore":
-		guide_banner.text = "🧭 新手引导：① 左侧点选 1～3 名出战队员（下方实时预览羁绊） → ② 直接点右下角「开启林地探索」即可用初始牌库出发！"
+		guide_banner.text = "▸ 新手引导：① 左侧点选 1～3 名出战队员（下方实时预览羁绊） → ② 直接点右下角「开启林地探索」即可用初始牌库出发！"
 	else:
-		guide_banner.text = "⚔️ 自由交锋引导：可自由挑选敌组（含高血量木桩）并勾选任意已解锁符卡，点击右下角「开始自由交锋」立即进场演练。"
+		guide_banner.text = "▸ 自由交锋引导：可自由挑选敌组（含高血量木桩）并勾选任意已解锁符卡，点击右下角「开始自由交锋」立即进场演练。"
 
 func _on_contract_changed(idx: int) -> void:
 	if idx >= 0 and idx < contract_keys.size():
@@ -651,6 +664,7 @@ func _update_summary() -> void:
 	launch.disabled = members.is_empty() or count == 0
 	if is_instance_valid(launch_explore):
 		launch_explore.disabled = members.is_empty()
+		launch_hunt.disabled = members.is_empty()
 	if is_instance_valid(seed_launch_btn):
 		seed_launch_btn.disabled = members.is_empty()
 	if members.is_empty():
@@ -672,7 +686,7 @@ func _start_battle() -> void:
 	page.hide()
 	add_child(active_battle)
 
-func _start_exploration(custom_seed: int = -1) -> void:
+func _start_exploration(custom_seed: int = -1, hunt: bool = false) -> void:
 	if members.is_empty() or is_instance_valid(active_battle):
 		return
 	var explore_scene = load("res://exploration_map.tscn").instantiate()
@@ -680,6 +694,7 @@ func _start_exploration(custom_seed: int = -1) -> void:
 	explore_scene.initial_deck = []
 	explore_scene.initial_contract = _selected_contract()
 	explore_scene.initial_seed = custom_seed
+	explore_scene.hunt_mode = hunt
 	page.hide()
 	add_child(explore_scene)
 	active_battle = explore_scene

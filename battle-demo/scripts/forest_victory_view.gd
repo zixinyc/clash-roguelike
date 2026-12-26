@@ -6,6 +6,8 @@ signal menu_requested
 
 var cleared_floors: int
 var total_floors: int
+var hunt_turns := 0
+var defeated := 0
 var modifier_count: int
 
 func _ready() -> void:
@@ -35,10 +37,12 @@ func _ready() -> void:
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 24)
 	panel.add_child(column)
-	column.add_child(_label("远征胜利", 50, MapVisuals.CREAM_TEXT))
-	column.add_child(_label("第五层首领已击败", 22, MapVisuals.SUN_GOLD))
+	var hunt := hunt_turns > 0
+	column.add_child(_label("成功撤离" if hunt else "远征胜利", 50, MapVisuals.CREAM_TEXT))
+	column.add_child(_label("双猎追击 · 已抵达 I6" if hunt else "第五层首领已击败", 22, MapVisuals.SUN_GOLD))
 	column.add_child(HSeparator.new())
-	column.add_child(_label("通关层数  %d / %d       累计敌方强化  %d 项" % [cleared_floors, total_floors, modifier_count], 18, MapVisuals.CREAM_TEXT))
+	var stats := "撤离用时  %d 回合       击退猎人  %d / 2" % [hunt_turns, defeated] if hunt else "通关层数  %d / %d       累计敌方强化  %d 项" % [cleared_floors, total_floors, modifier_count]
+	column.add_child(_label(stats, 18, MapVisuals.CREAM_TEXT))
 
 	var menu := Button.new()
 	menu.name = "ReturnToMenu"

@@ -77,29 +77,7 @@ static func generate_floor1_grid(seed_val: int = 73129) -> ForestMapGraph:
 		Vector2i(8, 5): {"kind": ForestMapGraph.NodeKind.EXIT, "name": "关底守卫 · 归途石门"},
 	}
 
-	for y in graph.grid_size.y:
-		for x in graph.grid_size.x:
-			var cell := Vector2i(x, y)
-			if graph.is_obstacle(cell):
-				continue
-			var nid := ForestMapGraph.cell_label(cell)
-			var kind: int = ForestMapGraph.NodeKind.PASSAGE
-			var title := "林间空地"
-			if specials.has(cell):
-				kind = int(specials[cell].kind)
-				title = String(specials[cell].name)
-			var node := ForestMapGraph.MapNode.new(
-				nid,
-				title,
-				kind,
-				Vector2.ZERO,
-				ForestMapGraph.kind_icon(kind),
-				ForestMapGraph.kind_summary(kind),
-				cell
-			)
-			graph.register_grid_node(cell, node)
-
-	graph.connect_grid_orthogonals()
+	_register_cells(graph, specials)
 
 	# 东侧巡逻闭环（不阻挡 B4->C4->C3->C2 到门路线，也不阻挡 C4->F4 直接接战路线）
 	graph.patrol_route = ["G5", "H5", "H6", "G6"]
@@ -238,6 +216,20 @@ static func generate_grid(seed_val: int = -1, floor_level: int = 2) -> ForestMap
 		reserved[pick] = true
 
 	# 4. 注册全部可通行格（非特殊点即为空节点 PASSAGE）
+	_register_cells(graph, specials)
+
+	# 巡逻路线绑定到中东侧闭环
+	var patrol_ids: Array[String] = []
+	for pc in p_cells:
+		var pnid := graph.node_id_at(pc)
+		if not pnid.is_empty():
+			patrol_ids.append(pnid)
+	if patrol_ids.size() >= 2:
+		graph.patrol_route = patrol_ids
+
+	return graph
+
+static func _register_cells(graph: ForestMapGraph, specials: Dictionary) -> void:
 	for y in graph.grid_size.y:
 		for x in graph.grid_size.x:
 			var cell := Vector2i(x, y)
@@ -261,17 +253,6 @@ static func generate_grid(seed_val: int = -1, floor_level: int = 2) -> ForestMap
 			graph.register_grid_node(cell, node)
 
 	graph.connect_grid_orthogonals()
-
-	# 巡逻路线绑定到中东侧闭环
-	var patrol_ids: Array[String] = []
-	for pc in p_cells:
-		var pnid := graph.node_id_at(pc)
-		if not pnid.is_empty():
-			patrol_ids.append(pnid)
-	if patrol_ids.size() >= 2:
-		graph.patrol_route = patrol_ids
-
-	return graph
 
 static func _shuffle_cells(arr: Array[Vector2i], rng: RandomNumberGenerator) -> void:
 	for i in range(arr.size() - 1, 0, -1):
